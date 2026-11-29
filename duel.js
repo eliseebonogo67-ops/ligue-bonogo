@@ -23,8 +23,6 @@ const PAUSE_DEBUT_MS = 6000;
 const TOLERANCE_MS = 1500;
 const REVEAL_MS = 4000;
 const AVANCE_MS = 700; // petite pause avant le résultat quand les deux joueurs ont répondu
-const ECART_EGALITE_MS = 0;
-const DEUX_FAUX = "annulee"; // "annulee" ou "premier"
 
 // Maths et Physique-Chimie demandent plus de temps (calculs)
 function dureeQuestionMs(q) {
@@ -63,34 +61,17 @@ function planning(donnees, rnd) {
   });
 }
 
-// gagnant : 1, 2, ou null (question annulée)
+// Chaque joueur est jugé seul : vert s'il a trouvé la bonne réponse dans le temps, rouge sinon
+// (mauvaise réponse, pas de réponse, ou retour après la fin du chrono).
+// Les deux joueurs peuvent donc être verts à la même question : la vitesse ne compte plus.
 function resultatQuestion(q, rep1, rep2, p) {
   const r1 = reponseValide(rep1, p);
   const r2 = reponseValide(rep2, p);
-  const ok1 = !!r1 && r1.c === q.bonne;
-  const ok2 = !!r2 && r2.c === q.bonne;
-  let gagnant = null;
-
-  if (ok1 && ok2) {
-    if (Math.abs(r1.t - r2.t) <= ECART_EGALITE_MS) {
-      gagnant = null;
-    } else {
-      gagnant = r1.t < r2.t ? 1 : 2;
-    }
-  } else if (ok1) {
-    gagnant = 1;
-  } else if (ok2) {
-    gagnant = 2;
-  } else if (DEUX_FAUX === "premier" && r1 && r2) {
-    gagnant = r1.t <= r2.t ? 1 : 2;
-  }
-
   return {
-    gagnant: gagnant,
     c1: r1 ? r1.c : null,
     c2: r2 ? r2.c : null,
-    ok1: ok1,
-    ok2: ok2
+    ok1: !!r1 && r1.c === q.bonne,
+    ok2: !!r2 && r2.c === q.bonne
   };
 }
 
@@ -109,8 +90,8 @@ function calculer(rnd, donnees, now) {
     const rq = (donnees.reponses && donnees.reponses["q" + i]) || {};
     const res = resultatQuestion(q, rq[donnees.j1], rq[donnees.j2], p);
     resultats.push(res);
-    if (res.gagnant === 1) v1++;
-    if (res.gagnant === 2) v2++;
+    if (res.ok1) v1++;
+    if (res.ok2) v2++;
   });
 
   return { plan: plan, resultats: resultats, v1: v1, v2: v2 };
@@ -288,16 +269,12 @@ function marques(calc) {
     if (r === null) {
       moiTxt += "▫️";
       advTxt += "▫️";
-    } else if (r.gagnant === null) {
-      moiTxt += "➖";
-      advTxt += "➖";
-    } else if (r.gagnant === slot) {
-      moiTxt += "🟩";
-      advTxt += "🟥";
-    } else {
-      moiTxt += "🟥";
-      advTxt += "🟩";
+      return;
     }
+    const okMoi = slot === 1 ? r.ok1 : r.ok2;
+    const okAdv = slot === 1 ? r.ok2 : r.ok1;
+    moiTxt += okMoi ? "🟩" : "🟥";
+    advTxt += okAdv ? "🟩" : "🟥";
   });
   return { moi: moiTxt, adv: advTxt };
 }
@@ -401,14 +378,15 @@ function phaseResultat(i, q, p, calc, now) {
   majBoutons(q, c, true, true);
   $("chrono").textContent = "Suite dans " + Math.max(0, Math.ceil((p.suivante - now) / 1000)) + " s";
 
-  let verdict = "⚪ Question annulée";
-  if (res && res.gagnant === slot) verdict = "🟩 Vert pour toi !";
-  else if (res && res.gagnant === adv) verdict = "🟥 Rouge pour toi";
+  // Vert si tu as trouvé, rouge sinon (mauvaise réponse, pas de réponse, ou retour trop tard)
+  const okMoi = !!res && (slot === 1 ? res.ok1 : res.ok2);
+  const okAdv = !!res && (slot === 1 ? res.ok2 : res.ok1);
+  const verdict = okMoi ? "🟩 Vert pour toi !" : "🟥 Rouge pour toi";
 
   if (!sonsJoues[i]) {
     sonsJoues[i] = true;
-    if (res && res.gagnant === slot) Sons.bon();
-    else if (res && res.gagnant === adv) Sons.faux();
+    if (okMoi) Sons.bon();
+    else Sons.faux();
   }
 
   const cAdv = res ? (slot === 1 ? res.c2 : res.c1) : null;
@@ -418,7 +396,7 @@ function phaseResultat(i, q, p, calc, now) {
   info.appendChild(document.createTextNode(verdict));
   info.appendChild(document.createElement("br"));
   const ligne = document.createElement("span");
-  ligne.innerHTML = "Adversaire : " + htmlMath(txtAdv);
+  ligne.innerHTML = (okAdv ? "🟩" : "🟥") + " Adversaire : " + htmlMath(txtAdv);
   info.appendChild(ligne);
 }
 
