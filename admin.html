@@ -78,6 +78,13 @@
     font-size: 13px;
     word-break: break-all;
   }
+  .gros {
+    margin: 6px 0;
+    text-align: center;
+    font-size: 30px;
+    font-weight: 900;
+    color: #7be046;
+  }
   .rapport {
     margin: 12px 0 0;
     padding: 10px;
@@ -227,10 +234,18 @@
     <div class="ruban">ACCÈS</div>
     <p class="aide">Ton identifiant : <b id="uid">…</b></p>
     <button id="btn-copier-uid" class="btn bleu petit">📋 Copier mon identifiant</button>
-    <button id="btn-admin" class="btn jaune petit">🔑 Devenir administrateur</button>
+    <button id="btn-admin" class="btn jaune petit" hidden>🔑 Devenir administrateur</button>
     <button id="btn-verif" class="btn bleu petit">Vérifier mon accès</button>
     <p id="etat-acces" class="aide"></p>
-    <p id="aide-recup" class="aide" hidden>Pour reprendre l’administration sur ce téléphone : dans la console Firebase, ouvre Realtime Database, puis Données, supprime le nœud « admin » (touche-le, puis la corbeille). Reviens ici et touche « Devenir administrateur ». Ensuite, protège ton compte avec ton e-mail (Mon compte) pour ne plus perdre ce rôle.</p>
+    <p id="aide-recup" class="aide" hidden>Pour reprendre l’administration sur ce téléphone : dans la console Firebase, ouvre Realtime Database, puis Données, supprime le nœud « admin » (touche-le, puis la corbeille). Reviens ici et touche tout de suite « Devenir administrateur » : le premier qui appuie le devient. Ensuite, protège ton compte avec ton e-mail (Mon compte) pour ne plus perdre ce rôle.</p>
+  </section>
+
+  <div id="zone-admin" hidden>
+
+  <section class="popup bloc">
+    <div class="ruban">EN LIGNE</div>
+    <p id="en-ligne" class="gros">…</p>
+    <p id="en-ligne-detail" class="aide"></p>
     <a class="btn jaune petit" href="abonnes.html">👥 Gérer les candidats</a>
   </section>
 
@@ -244,6 +259,7 @@
 
   <section id="bloc-editeur" class="popup bloc" hidden>
     <div class="ruban">MODIFIER</div>
+    <div id="clavier"></div>
     <div id="editeur"></div>
     <button id="btn-fermer-editeur" class="btn bleu petit">Fermer l’éditeur</button>
   </section>
@@ -266,13 +282,15 @@
     <select id="matiere"></select>
     <input id="matiere-autre" type="text" placeholder="Nom de la matière" autocomplete="off" hidden>
     <label class="coche"><input id="calcul" type="checkbox"> Questions de calcul (chrono plus long)</label>
-    <p class="aide">Formules acceptées dans les questions : √(2^5 × 3^5), √6, x^2, 10^{-3}, H_2O, \frac{a+b}{2}, \times, \pi, \leq… (tu peux aussi écrire directement ², ⁵, ×, √).</p>
+    <p class="aide">Formules : écris-les entre dollars, par exemple $\cos(x)+\ln(x)$, $\sqrt{7}$, $\frac{a}{b}$, $\ce{H2SO4}$. Dans un fichier JSON, double les barres obliques : "$\\cos(x)$". Les écritures simples (√7, x^2, ², °) marchent aussi.</p>
     <label for="json">JSON de ton ancienne app</label>
     <textarea id="json" placeholder='[{"texte":"…","reponses":[{"texte":"…","correct":true}, …],"explication":"…"}, …]'></textarea>
     <button id="btn-analyser" class="btn bleu petit">🔍 Analyser</button>
     <pre id="rapport" class="rapport"></pre>
     <button id="btn-enregistrer" class="btn vert petit" hidden>💾 Enregistrer dans la ligue</button>
   </section>
+
+  </div>
 
   <p id="msg" class="message"></p>
   <p class="message">Chaque correction est visible tout de suite par les joueurs, qui rechargent leur catalogue à l’ouverture de l’application. Évite de supprimer une série quand des joueurs sont en compétition.</p>
@@ -293,10 +311,10 @@
 
 <script type="module">
 import { signInAnonymously } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
-import { ref, get, set, update } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
+import { ref, get, set, update, onValue } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
 import { auth, db } from "./firebase.js";
 import { NIVEAUX, MATIERES, infoNiveau, infoMatiere, slugTexte, normaliserNiveau, normaliserMatiere, matieresPourNiveau } from "./matieres.js";
-import { htmlMath } from "./formules.js";
+import { htmlMath, installerClavierSymboles } from "./formules.js";
 
 const $ = function (id) {
   return document.getElementById(id);
@@ -309,11 +327,30 @@ const MOTIFS = {
   autre: "💬 Autre"
 };
 
+const NOMS_PAGES = {
+  accueil: "Accueil",
+  entrainement: "Entraînement",
+  salon: "Salles de compétition",
+  partie: "En compétition",
+  defi: "Défis",
+  duel: "En duel",
+  duels: "Mes duels",
+  boutique: "Boutique",
+  profil: "Profil",
+  classement: "Classement",
+  palmares: "Palmarès",
+  compte: "Compte",
+  abonnement: "Abonnement",
+  admin: "Administration",
+  abonnes: "Candidats"
+};
+
 let uid = null;
 let catalogue = {};
 let signaux = {};
 let preparees = [];
 let edition = null;
+let presenceActive = false;
 
 function dire(texte) {
   $("msg").textContent = texte;
@@ -344,7 +381,7 @@ function enTableau(v) {
 
 function erreurDroits(e, action) {
   if (e.code === "PERMISSION_DENIED") {
-    dire("Refusé : touche d’abord « Devenir administrateur » (ou tu n’es pas l’administrateur sur ce téléphone).");
+    dire("Refusé : tu n’es pas l’administrateur sur ce téléphone.");
   } else {
     dire(action + " impossible : " + (e.code || e.message));
   }
@@ -361,6 +398,42 @@ function remplirSelect(select, options, valeur) {
   if (valeur !== undefined) select.value = valeur;
 }
 
+// ===== Joueurs en ligne =====
+function demarrerPresence() {
+  if (presenceActive) return;
+  presenceActive = true;
+  onValue(
+    ref(db, "presence"),
+    function (snap) {
+      const v = snap.val() || {};
+      const limite = Date.now() - 12 * 3600 * 1000;
+      const pages = {};
+      let n = 0;
+      Object.keys(v).forEach(function (id) {
+        const e = v[id] || {};
+        if (e.t && e.t < limite) return;
+        n++;
+        const p = e.p || "autre";
+        pages[p] = (pages[p] || 0) + 1;
+      });
+      $("en-ligne").textContent = "🟢 " + n + " en ligne";
+      const detail = Object.keys(pages)
+        .sort(function (a, b) {
+          return pages[b] - pages[a];
+        })
+        .map(function (p) {
+          return (NOMS_PAGES[p] || p) + " : " + pages[p];
+        })
+        .join(" · ");
+      $("en-ligne-detail").textContent = detail || "Personne d’autre pour le moment.";
+    },
+    function (e) {
+      $("en-ligne").textContent = "Lecture impossible";
+      $("en-ligne-detail").textContent = (e.code || e.message) + " : publie les règles Firebase de la dernière partie.";
+    }
+  );
+}
+
 // ===== Données =====
 async function chargerTout() {
   const snap = await get(ref(db, "sujets"));
@@ -372,7 +445,6 @@ async function chargerTout() {
   } catch (e) {
     signaux = {};
     $("etat-signaux").textContent = "Les signalements ne sont visibles que par l’administrateur.";
-    $("aide-recup").hidden = false;
   }
   afficherSignalements();
   afficherCatalogue();
@@ -1035,28 +1107,42 @@ async function enregistrer() {
   }
 }
 
-// ===== Accès =====
-async function devenirAdmin() {
+// ===== Accès : seul l'administrateur voit la suite =====
+async function afficherAcces() {
+  let adminUid = null;
   try {
-    await set(ref(db, "admin/uid"), uid);
-    $("etat-acces").textContent = "✓ Tu es l’administrateur.";
+    const s = await get(ref(db, "admin/uid"));
+    adminUid = s.exists() ? s.val() : null;
   } catch (e) {
-    $("etat-acces").textContent =
-      e.code === "PERMISSION_DENIED"
-        ? "Un administrateur existe déjà (ce n’est peut-être pas ce téléphone). Touche « Vérifier mon accès »."
-        : "Erreur : " + (e.code || e.message);
+    $("etat-acces").textContent = "Lecture impossible : publie les règles Firebase de la dernière partie.";
+    return;
+  }
+  const estAdmin = adminUid === uid;
+  $("btn-admin").hidden = adminUid !== null;
+  $("zone-admin").hidden = !estAdmin;
+  $("aide-recup").hidden = !(adminUid !== null && !estAdmin);
+
+  if (adminUid === null) {
+    $("etat-acces").textContent = "Aucun administrateur n’est défini : touche « Devenir administrateur ».";
+  } else if (!estAdmin) {
+    $("etat-acces").textContent = "🔒 Accès réservé à l’administrateur. Cet appareil n’est pas reconnu.";
+  } else {
+    $("etat-acces").textContent = "✓ Tu es l’administrateur.";
+    await chargerTout();
+    demarrerPresence();
   }
 }
 
-async function verifier() {
+async function devenirAdmin() {
   try {
-    await set(ref(db, "catalogue/version"), Date.now());
-    $("etat-acces").textContent = "✓ Accès administrateur confirmé.";
-    await chargerTout();
+    await set(ref(db, "admin/uid"), uid);
   } catch (e) {
-    $("etat-acces").textContent = "✗ Tu n’es pas administrateur sur ce téléphone.";
-    $("aide-recup").hidden = false;
+    $("etat-acces").textContent =
+      e.code === "PERMISSION_DENIED"
+        ? "Un administrateur existe déjà. Touche « Vérifier mon accès »."
+        : "Erreur : " + (e.code || e.message);
   }
+  await afficherAcces();
 }
 
 function preparerFiltres() {
@@ -1076,18 +1162,19 @@ function remplirMatieresImport(valeur) {
 
 async function demarrer() {
   preparerFiltres();
+  installerClavierSymboles($("clavier"), $("editeur"));
   try {
     const cred = await signInAnonymously(auth);
     uid = cred.user.uid;
     $("uid").textContent = uid;
-    await chargerTout();
+    await afficherAcces();
   } catch (e) {
     $("alerte").textContent = "Connexion impossible : " + (e.code || e.message);
   }
 }
 
 $("btn-admin").addEventListener("click", devenirAdmin);
-$("btn-verif").addEventListener("click", verifier);
+$("btn-verif").addEventListener("click", afficherAcces);
 $("btn-analyser").addEventListener("click", analyser);
 $("btn-enregistrer").addEventListener("click", enregistrer);
 $("btn-actualiser").addEventListener("click", chargerTout);
