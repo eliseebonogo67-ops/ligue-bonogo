@@ -217,6 +217,56 @@
     font-size: 12px;
     font-weight: 800;
   }
+  .onglets {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    gap: 8px;
+    margin: 10px -4px 0;
+    padding: 8px 4px;
+    overflow-x: auto;
+    white-space: nowrap;
+    background: rgba(8, 14, 70, 0.96);
+    border-bottom: 2px solid var(--bord);
+  }
+  .onglet {
+    flex: none;
+    padding: 10px 14px;
+    border-radius: 14px;
+    border: 2px solid var(--bord);
+    background: rgba(0, 0, 25, 0.5);
+    color: #cfd6ff;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .onglet.actif {
+    border-color: var(--or);
+    color: #ffd54a;
+    background: linear-gradient(#2a3db5, #17238a);
+  }
+  .toast {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 76px;
+    z-index: 30;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 2px solid #ffd54a;
+    background: #0f1b6b;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  }
+  .toast[hidden] {
+    display: none;
+  }
 </style>
 </head>
 <body>
@@ -230,7 +280,17 @@
 
   <p id="alerte" class="alerte"></p>
 
-  <section class="popup bloc">
+  <nav id="barre-onglets" class="onglets" hidden>
+    <button class="onglet" data-vue="importer">📥 Importer</button>
+    <button class="onglet" data-vue="catalogue">📚 Catalogue</button>
+    <button class="onglet" data-vue="signaux">🚩 Signalements <span id="pastille-signaux" class="pastille" hidden></span></button>
+    <button class="onglet" data-vue="enligne">🟢 En ligne</button>
+    <a class="onglet" href="abonnes.html">👥 Candidats</a>
+    <button class="onglet" data-vue="acces">🔑 Accès</button>
+  </nav>
+
+  <!-- ===== Accès ===== -->
+  <section id="vue-acces" class="popup bloc">
     <div class="ruban">ACCÈS</div>
     <p class="aide">Ton identifiant : <b id="uid">…</b></p>
     <button id="btn-copier-uid" class="btn bleu petit">📋 Copier mon identifiant</button>
@@ -240,16 +300,16 @@
     <p id="aide-recup" class="aide" hidden>Pour reprendre l’administration sur ce téléphone : dans la console Firebase, ouvre Realtime Database, puis Données, supprime le nœud « admin » (touche-le, puis la corbeille). Reviens ici et touche tout de suite « Devenir administrateur » : le premier qui appuie le devient. Ensuite, protège ton compte avec ton e-mail (Mon compte) pour ne plus perdre ce rôle.</p>
   </section>
 
-  <div id="zone-admin" hidden>
-
-  <section class="popup bloc">
+  <!-- ===== En ligne ===== -->
+  <section id="vue-enligne" class="popup bloc" hidden>
     <div class="ruban">EN LIGNE</div>
     <p id="en-ligne" class="gros">…</p>
     <p id="en-ligne-detail" class="aide"></p>
     <a class="btn jaune petit" href="abonnes.html">👥 Gérer les candidats</a>
   </section>
 
-  <section class="popup bloc">
+  <!-- ===== Signalements ===== -->
+  <section id="vue-signaux" class="popup bloc" hidden>
     <div class="ruban">SIGNALEMENTS</div>
     <p id="resume-signaux" class="aide"></p>
     <div id="signalements"></div>
@@ -257,14 +317,8 @@
     <button id="btn-actualiser" class="btn bleu petit">↻ Actualiser</button>
   </section>
 
-  <section id="bloc-editeur" class="popup bloc" hidden>
-    <div class="ruban">MODIFIER</div>
-    <div id="clavier"></div>
-    <div id="editeur"></div>
-    <button id="btn-fermer-editeur" class="btn bleu petit">Fermer l’éditeur</button>
-  </section>
-
-  <section class="popup bloc">
+  <!-- ===== Catalogue ===== -->
+  <section id="vue-catalogue" class="popup bloc" hidden>
     <div class="ruban">CATALOGUE</div>
     <div class="filtres">
       <select id="f-niveau"></select>
@@ -274,7 +328,17 @@
     <div id="liste"></div>
   </section>
 
-  <section class="popup bloc">
+  <!-- ===== Modifier une série ===== -->
+  <section id="vue-editeur" class="popup bloc" hidden>
+    <div class="ruban">MODIFIER</div>
+    <button id="btn-retour-editeur" class="btn bleu petit">← Retour</button>
+    <div id="clavier" style="margin-top: 12px;"></div>
+    <div id="editeur"></div>
+    <button id="btn-fermer-editeur" class="btn bleu petit">← Retour</button>
+  </section>
+
+  <!-- ===== Importer ===== -->
+  <section id="vue-importer" class="popup bloc" hidden>
     <div class="ruban">IMPORTER</div>
     <label for="niveau">Niveau</label>
     <select id="niveau"></select>
@@ -290,10 +354,9 @@
     <button id="btn-enregistrer" class="btn vert petit" hidden>💾 Enregistrer dans la ligue</button>
   </section>
 
-  </div>
-
-  <p id="msg" class="message"></p>
+  <p id="msg" class="toast" hidden></p>
   <p class="message">Chaque correction est visible tout de suite par les joueurs, qui rechargent leur catalogue à l’ouverture de l’application. Évite de supprimer une série quand des joueurs sont en compétition.</p>
+  <div style="height: 80px;"></div>
 
 </div>
 
@@ -345,15 +408,49 @@ const NOMS_PAGES = {
   abonnes: "Candidats"
 };
 
+const VUES = ["acces", "enligne", "signaux", "catalogue", "editeur", "importer"];
+const PAR_PAGE = 15;
+
 let uid = null;
 let catalogue = {};
 let signaux = {};
 let preparees = [];
 let edition = null;
 let presenceActive = false;
+let vueCourante = null;
+let vueAvantEditeur = "catalogue";
+let limiteCatalogue = PAR_PAGE;
+let minuteurToast = null;
 
+// Message en bandeau, visible quelle que soit la position dans la page
 function dire(texte) {
-  $("msg").textContent = texte;
+  const m = $("msg");
+  m.textContent = texte;
+  m.hidden = !texte;
+  clearTimeout(minuteurToast);
+  if (texte) {
+    minuteurToast = setTimeout(function () {
+      m.hidden = true;
+    }, 6000);
+  }
+}
+
+// Une seule « page » à la fois
+function afficherVue(nom) {
+  vueCourante = nom;
+  VUES.forEach(function (v) {
+    $("vue-" + v).hidden = v !== nom;
+  });
+  const actif = nom === "editeur" ? "catalogue" : nom;
+  document.querySelectorAll(".onglet[data-vue]").forEach(function (b) {
+    b.classList.toggle("actif", b.dataset.vue === actif);
+  });
+  try {
+    if (nom !== "editeur") sessionStorage.setItem("ligue_admin_vue", nom);
+  } catch (e) {
+    // sans importance
+  }
+  window.scrollTo(0, 0);
 }
 
 function el(tag, classe, texte) {
@@ -495,6 +592,9 @@ function afficherSignalements() {
   $("resume-signaux").textContent = liste.length
     ? "🚩 " + liste.length + " question(s) signalée(s) par les élèves"
     : "Aucun signalement pour le moment.";
+  const pastille = $("pastille-signaux");
+  pastille.hidden = liste.length === 0;
+  pastille.textContent = String(liste.length);
 
   liste.forEach(function (s) {
     const serie = catalogue[s.rid];
@@ -551,7 +651,7 @@ async function resoudre(rid, idx) {
   }
 }
 
-// ===== Catalogue =====
+// ===== Catalogue (15 séries à la fois) =====
 function afficherCatalogue() {
   const fn = $("f-niveau").value;
   const fm = $("f-matiere").value;
@@ -572,13 +672,15 @@ function afficherCatalogue() {
       return (catalogue[a].ordre || 0) - (catalogue[b].ordre || 0);
     });
 
-  $("compte-catalogue").textContent = ids.length + " série(s) affichée(s) sur " + Object.keys(catalogue).length;
+  const visibles = ids.slice(0, limiteCatalogue);
+  $("compte-catalogue").textContent =
+    visibles.length + " série(s) affichée(s) sur " + ids.length + " (catalogue : " + Object.keys(catalogue).length + ")";
   if (ids.length === 0) {
     zone.appendChild(el("p", "aide", "Aucune série pour ce filtre."));
     return;
   }
 
-  ids.forEach(function (id) {
+  visibles.forEach(function (id) {
     const s = catalogue[id];
     const n = normaliserNiveau(s.niveau);
     const m = normaliserMatiere(s.matiere);
@@ -612,6 +714,16 @@ function afficherCatalogue() {
     ligne.appendChild(btns);
     zone.appendChild(ligne);
   });
+
+  if (ids.length > visibles.length) {
+    const reste = ids.length - visibles.length;
+    const plus = el("button", "btn bleu petit", "Voir " + Math.min(PAR_PAGE, reste) + " de plus (" + reste + " restantes)");
+    plus.addEventListener("click", function () {
+      limiteCatalogue += PAR_PAGE;
+      afficherCatalogue();
+    });
+    zone.appendChild(plus);
+  }
 }
 
 async function supprimerSerie(id) {
@@ -637,8 +749,8 @@ async function supprimerSerie(id) {
 // ===== Éditeur d'une série =====
 function fermerEditeur() {
   edition = null;
-  $("bloc-editeur").hidden = true;
   $("editeur").innerHTML = "";
+  afficherVue(vueAvantEditeur);
 }
 
 function ouvrirEditeur(id, cible) {
@@ -650,9 +762,9 @@ function ouvrirEditeur(id, cible) {
       return JSON.parse(JSON.stringify(q));
     })
   };
+  vueAvantEditeur = vueCourante === "signaux" ? "signaux" : "catalogue";
   rendreEditeur(cible);
-  $("bloc-editeur").hidden = false;
-  $("bloc-editeur").scrollIntoView({ behavior: "smooth", block: "start" });
+  afficherVue("editeur");
 }
 
 function rendreEditeur(cible) {
@@ -1107,29 +1219,42 @@ async function enregistrer() {
   }
 }
 
-// ===== Accès : seul l'administrateur voit la suite =====
-async function afficherAcces() {
+// ===== Accès : seul l'administrateur voit les pages =====
+async function afficherAcces(initial) {
   let adminUid = null;
   try {
     const s = await get(ref(db, "admin/uid"));
     adminUid = s.exists() ? s.val() : null;
   } catch (e) {
     $("etat-acces").textContent = "Lecture impossible : publie les règles Firebase de la dernière partie.";
+    afficherVue("acces");
     return;
   }
   const estAdmin = adminUid === uid;
   $("btn-admin").hidden = adminUid !== null;
-  $("zone-admin").hidden = !estAdmin;
   $("aide-recup").hidden = !(adminUid !== null && !estAdmin);
+  $("barre-onglets").hidden = !estAdmin;
 
   if (adminUid === null) {
     $("etat-acces").textContent = "Aucun administrateur n’est défini : touche « Devenir administrateur ».";
+    afficherVue("acces");
   } else if (!estAdmin) {
     $("etat-acces").textContent = "🔒 Accès réservé à l’administrateur. Cet appareil n’est pas reconnu.";
+    afficherVue("acces");
   } else {
     $("etat-acces").textContent = "✓ Tu es l’administrateur.";
     await chargerTout();
     demarrerPresence();
+    if (initial) {
+      let vue = "importer";
+      try {
+        const m = sessionStorage.getItem("ligue_admin_vue");
+        if (m && VUES.indexOf(m) !== -1 && m !== "editeur") vue = m;
+      } catch (e) {
+        // sans importance
+      }
+      afficherVue(vue);
+    }
   }
 }
 
@@ -1142,7 +1267,7 @@ async function devenirAdmin() {
         ? "Un administrateur existe déjà. Touche « Vérifier mon accès »."
         : "Erreur : " + (e.code || e.message);
   }
-  await afficherAcces();
+  await afficherAcces(true);
 }
 
 function preparerFiltres() {
@@ -1163,24 +1288,39 @@ function remplirMatieresImport(valeur) {
 async function demarrer() {
   preparerFiltres();
   installerClavierSymboles($("clavier"), $("editeur"));
+  afficherVue("acces");
   try {
     const cred = await signInAnonymously(auth);
     uid = cred.user.uid;
     $("uid").textContent = uid;
-    await afficherAcces();
+    await afficherAcces(true);
   } catch (e) {
     $("alerte").textContent = "Connexion impossible : " + (e.code || e.message);
   }
 }
 
+document.querySelectorAll(".onglet[data-vue]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    afficherVue(b.dataset.vue);
+  });
+});
 $("btn-admin").addEventListener("click", devenirAdmin);
-$("btn-verif").addEventListener("click", afficherAcces);
+$("btn-verif").addEventListener("click", function () {
+  afficherAcces(false);
+});
 $("btn-analyser").addEventListener("click", analyser);
 $("btn-enregistrer").addEventListener("click", enregistrer);
 $("btn-actualiser").addEventListener("click", chargerTout);
 $("btn-fermer-editeur").addEventListener("click", fermerEditeur);
-$("f-niveau").addEventListener("change", afficherCatalogue);
-$("f-matiere").addEventListener("change", afficherCatalogue);
+$("btn-retour-editeur").addEventListener("click", fermerEditeur);
+$("f-niveau").addEventListener("change", function () {
+  limiteCatalogue = PAR_PAGE;
+  afficherCatalogue();
+});
+$("f-matiere").addEventListener("change", function () {
+  limiteCatalogue = PAR_PAGE;
+  afficherCatalogue();
+});
 $("niveau").addEventListener("change", function () {
   remplirMatieresImport($("matiere").value);
 });
