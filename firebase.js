@@ -69,3 +69,12 @@ import("./abonnement.js")
   .catch(function () {
     // l'abonnement n'est pas indispensable au reste du jeu
   });
+
+// Sur toutes les pages : présence en ligne (comptée par l'administrateur)
+import("./presence.js")
+  .then(function (m) {
+    m.demarrerPresence();
+  })
+  .catch(function () {
+    // la présence n'est pas indispensable au reste du jeu
+  });
