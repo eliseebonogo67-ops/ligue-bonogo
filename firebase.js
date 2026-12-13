@@ -78,14 +78,3 @@ import("./presence.js")
   .catch(function () {
     // la présence n'est pas indispensable au reste du jeu
   });
-
-// Page du duel seulement : le score en direct au milieu du bandeau
-if (/(^|\/)duel\.html$/i.test(window.location.pathname)) {
-  import("./scorecentre.js")
-    .then(function (m) {
-      m.demarrerScoreCentre();
-    })
-    .catch(function () {
-      // le score en direct n'est pas indispensable au duel
-    });
-        }
