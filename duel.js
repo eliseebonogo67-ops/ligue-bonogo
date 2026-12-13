@@ -4,7 +4,8 @@ import {
   set,
   get,
   update,
-  onValue
+  onValue,
+  onDisconnect
 } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
 import { auth, db } from "./firebase.js";
 import { initHorloge, maintenant } from "./horloge.js";
@@ -99,6 +100,7 @@ function calculer(rnd, donnees, now) {
 
 // ===== Code de revanche =====
 const LETTRES = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CODE_RE = /^[0-9][0-2][A-Z2-9]{4}$/;
 
 // Même mise, quatre lettres au hasard : les questions sont tirées par celui qui lance le duel
 function nouveauCodeRevanche(ancien) {
@@ -118,11 +120,13 @@ const slot = params.get("slot") === "2" ? 2 : 1;
 let round = null;
 const niveauDemande = params.get("n") || "";
 const matiereDemandee = params.get("mat") || "";
+// Duel précédent contre le même adversaire (quand on enchaîne les revanches)
+const precDemande = CODE_RE.test(params.get("prec") || "") ? params.get("prec") : "";
 const adv = slot === 1 ? 2 : 1;
 
 // Code de défi : "0", mise (0, 1 ou 2), puis 4 lettres au hasard
 function miseDuCode(code) {
-  if (!/^[0-9][0-2][A-Z2-9]{4}$/.test(code || "")) return 0;
+  if (!CODE_RE.test(code || "")) return 0;
   return [0, 5, 10][parseInt(code.charAt(1), 10)];
 }
 const mise = miseDuCode(matchId);
@@ -150,6 +154,15 @@ let revancheEnCours = false;
 let revancheSonJouee = false;
 let signal = null;
 let questionsPreparees = false;
+// Série de duels contre le même adversaire
+let serie = null;
+let serieDemandee = false;
+let cleSerie = "";
+// Départ de l'adversaire (duel en cours) et refus de la revanche (duel précédent)
+let depuisAbsent = 0;
+let adversaireAttendu = "";
+let statutAncien = "";
+let tParti = 0;
 
 const $ = function (id) {
   return document.getElementById(id);
@@ -161,6 +174,18 @@ function erreur(e) {
 
 function uidAdv() {
   return slot === 1 ? data.j2 : data.j1;
+}
+
+function tableau(v) {
+  if (Array.isArray(v)) return v;
+  if (!v || typeof v !== "object") return [];
+  return Object.keys(v)
+    .sort(function (a, b) {
+      return Number(a) - Number(b);
+    })
+    .map(function (k) {
+      return v[k];
+    });
 }
 
 function emojiAnimal(p) {
@@ -191,6 +216,8 @@ async function preparerQuestions() {
     maj["duels/" + matchId + "/qs"] = liste.map(function (q) {
       return q.id;
     });
+    // Revanche : on garde le lien avec le duel précédent pour compter la série
+    if (precDemande) maj["duels/" + matchId + "/prec"] = precDemande;
     await update(ref(db), maj);
   } catch (e) {
     questionsPreparees = false;
@@ -201,16 +228,7 @@ async function preparerQuestions() {
 // Reconstitue les 5 questions à partir de leurs identifiants
 function construireRound() {
   if (round || !data.qs) return;
-  const ids = Array.isArray(data.qs)
-    ? data.qs
-    : Object.keys(data.qs)
-        .sort(function (a, b) {
-          return Number(a) - Number(b);
-        })
-        .map(function (k) {
-          return data.qs[k];
-        });
-  const questions = ids.map(function (id) {
+  const questions = tableau(data.qs).map(function (id) {
     return questionParId(id);
   });
   if (
@@ -223,6 +241,190 @@ function construireRound() {
     return;
   }
   round = { id: "duel", titre: "Duel", questions: questions };
+}
+
+// ===== Série de duels (revanches enchaînées) =====
+
+// Résultat d'un duel terminé, recalculé à partir de ses réponses : personne ne peut tricher sur la série
+function resultatDuelTermine(d) {
+  if (!d || !d.j1 || !d.j2 || !d.qs || !d.lanceLe) return null;
+  const questions = tableau(d.qs).map(function (id) {
+    return questionParId(id);
+  });
+  if (
+    questions.length !== 5 ||
+    questions.some(function (q) {
+      return !q;
+    })
+  ) {
+    return null;
+  }
+  const calc = calculer({ id: "duel", questions: questions }, d, Infinity);
+  return { j1: d.j1, j2: d.j2, v1: calc.v1, v2: calc.v2 };
+}
+
+// Remonte la chaîne des revanches (duel précédent, puis celui d'avant…) et compte les victoires de chacun
+async function chargerSerie(precId, j1, j2) {
+  const res = { gains: {}, matchs: 0, nuls: 0 };
+  let id = precId;
+  for (let n = 0; n < 30 && CODE_RE.test(id || ""); n++) {
+    const s = await get(ref(db, "duels/" + id));
+    if (!s.exists()) break;
+    const d = s.val();
+    const memes = (d.j1 === j1 && d.j2 === j2) || (d.j1 === j2 && d.j2 === j1);
+    if (!memes) break;
+    const r = resultatDuelTermine(d);
+    if (r) {
+      res.matchs++;
+      if (r.v1 > r.v2) res.gains[r.j1] = (res.gains[r.j1] || 0) + 1;
+      else if (r.v2 > r.v1) res.gains[r.j2] = (res.gains[r.j2] || 0) + 1;
+      else res.nuls++;
+    }
+    id = d.prec;
+  }
+  return res;
+}
+
+async function initSerie() {
+  if (serieDemandee || !data.j1 || !data.j2) return;
+  serieDemandee = true;
+  const prec = CODE_RE.test(data.prec || "") ? data.prec : precDemande;
+  if (!prec) {
+    serie = { gains: {}, matchs: 0, nuls: 0 };
+    return;
+  }
+  try {
+    serie = await chargerSerie(prec, data.j1, data.j2);
+  } catch (e) {
+    serie = { gains: {}, matchs: 0, nuls: 0 };
+  }
+}
+
+// Au milieu du bandeau : le score de la série (ex. « 1 – 0 » = duels gagnés par toi – par ton adversaire)
+function installerCentre() {
+  const miseEl = $("mise-info");
+  if (!miseEl || !miseEl.parentNode || $("serie-direct")) return;
+  const boite = document.createElement("div");
+  boite.id = "serie-direct";
+  boite.hidden = true;
+  boite.style.cssText = "margin-top:6px;text-align:center;line-height:1.1;";
+  const gros = document.createElement("div");
+  gros.id = "serie-score";
+  gros.style.cssText = "font-size:36px;font-weight:900;letter-spacing:2px;";
+  const etatS = document.createElement("div");
+  etatS.id = "serie-etat";
+  etatS.style.cssText = "margin-top:4px;font-size:12px;font-weight:800;";
+  boite.appendChild(gros);
+  boite.appendChild(etatS);
+  miseEl.parentNode.insertBefore(boite, miseEl.nextSibling);
+}
+
+// termine : le duel en cours est fini, on l'ajoute à la série
+function majSerie(termine, vMoi, vAdv) {
+  const boite = $("serie-direct");
+  if (!boite || !serie) return;
+  let gM = serie.gains[uid] || 0;
+  let gA = serie.gains[uidAdv()] || 0;
+  let nuls = serie.nuls;
+  let matchs = serie.matchs;
+  if (termine) {
+    matchs++;
+    if (vMoi > vAdv) gM++;
+    else if (vMoi < vAdv) gA++;
+    else nuls++;
+  }
+  if (matchs === 0) {
+    boite.hidden = true;
+    return;
+  }
+  boite.hidden = false;
+  const cle = gM + "-" + gA + "-" + nuls;
+  if (cle === cleSerie) return;
+  cleSerie = cle;
+  const couleur = gM > gA ? "#7be046" : gM < gA ? "#ff8a80" : "#ffd54a";
+  $("serie-score").textContent = gM + " – " + gA;
+  $("serie-score").style.color = couleur;
+  $("serie-etat").style.color = couleur;
+  const mene = gM > gA ? "Tu mènes" : gM < gA ? "Tu es derrière" : "Égalité";
+  $("serie-etat").textContent = "Série · " + mene + (nuls ? " · " + nuls + " nul" + (nuls > 1 ? "s" : "") : "");
+}
+
+// ===== Présence : savoir si l'adversaire est toujours là =====
+
+// « ici » tant que la page est ouverte ; « parti » dès qu'elle se ferme ; « refus » si on quitte sans revanche
+function suivreStatut() {
+  const mon = ref(db, "duels/" + matchId + "/statut/" + uid);
+  onValue(ref(db, ".info/connected"), function (snap) {
+    if (snap.val() !== true) return;
+    onDisconnect(mon)
+      .set("parti")
+      .then(function () {
+        return set(mon, "ici");
+      })
+      .catch(function () {
+        // le suivi de présence n'est pas indispensable au duel
+      });
+  });
+}
+
+// Je choisis de quitter sans lancer de revanche : mon adversaire en est prévenu tout de suite
+function signalerRefus() {
+  if (!uid || $("zone-fin").hidden) return;
+  const mon = ref(db, "duels/" + matchId + "/statut/" + uid);
+  onDisconnect(mon)
+    .set("refus")
+    .catch(function () {
+      // sans importance
+    });
+  set(mon, "refus").catch(function () {
+    // sans importance
+  });
+}
+
+function statutAdv() {
+  return (data.statut && data.statut[uidAdv()]) || "";
+}
+
+// L'adversaire a quitté ce duel pendant qu'on attend le départ (après 4 s, pour laisser passer un rechargement)
+function adversaireAbsent(now) {
+  const s = statutAdv();
+  if (s === "refus") return true;
+  if (s === "parti") {
+    if (!depuisAbsent) depuisAbsent = now;
+    return now - depuisAbsent > 4000;
+  }
+  depuisAbsent = 0;
+  return false;
+}
+
+// Celui qui a proposé la revanche attend dans le nouveau duel : l'autre a-t-il renoncé ?
+// « refus » est immédiat ; « parti » compte comme un refus s'il n'a pas rejoint après 20 s.
+function revancheRefusee(now) {
+  if (slot !== 1 || !adversaireAttendu) return false;
+  if (statutAncien === "refus") return true;
+  return statutAncien === "parti" && tParti > 0 && now - tParti > 20000;
+}
+
+async function surveillerAncien() {
+  if (slot !== 1 || !precDemande) return;
+  try {
+    const s = await get(ref(db, "duels/" + precDemande));
+    if (!s.exists()) return;
+    const a = s.val();
+    adversaireAttendu = a.j1 === uid ? a.j2 : a.j1;
+    if (!adversaireAttendu || adversaireAttendu === uid) {
+      adversaireAttendu = "";
+      return;
+    }
+    onValue(ref(db, "duels/" + precDemande + "/statut/" + adversaireAttendu), function (snap) {
+      const v = snap.val() || "";
+      if (v === "parti" && statutAncien !== "parti") tParti = maintenant();
+      if (v !== "parti") tParti = 0;
+      statutAncien = v;
+    });
+  } catch (e) {
+    // sans importance : on attendra simplement l'adversaire
+  }
 }
 
 // Le pseudo et l'animal des deux joueurs, chargés une seule fois
@@ -258,7 +460,32 @@ function etat(texte) {
   $("zone-question").hidden = true;
   $("zone-fin").hidden = true;
   $("chrono").textContent = "";
+  const z = $("sortie-duel");
+  if (z) z.hidden = true;
   rendu = "";
+}
+
+// Message d'abandon de l'adversaire, avec de quoi quitter proprement
+function etatSortie(texte) {
+  etat(texte);
+  let z = $("sortie-duel");
+  if (!z) {
+    z = document.createElement("div");
+    z.id = "sortie-duel";
+    z.style.cssText = "display:flex;flex-direction:column;gap:12px;margin-top:18px;";
+    const a1 = document.createElement("a");
+    a1.className = "btn jaune";
+    a1.href = "accueil.html";
+    a1.textContent = "Retour à l’accueil";
+    const a2 = document.createElement("a");
+    a2.className = "btn bleu";
+    a2.href = "duels.html";
+    a2.textContent = "📜 Mes duels";
+    z.appendChild(a1);
+    z.appendChild(a2);
+    $("statut").parentNode.insertBefore(z, $("statut").nextSibling);
+  }
+  z.hidden = false;
 }
 
 // Cases vert/rouge des deux joueurs, toujours visibles en haut
@@ -400,7 +627,8 @@ function phaseResultat(i, q, p, calc, now) {
   info.appendChild(ligne);
 }
 
-// Les deux joueurs sont là : chacun paie sa mise (une seule fois)
+// Le duel démarre : chacun paie sa mise (une seule fois). Payer au départ et non à l'arrivée
+// évite de perdre sa mise si l'adversaire renonce avant le début.
 async function payerMise() {
   if (mise <= 0 || paye || payeEnCours) return;
   payeEnCours = true;
@@ -524,6 +752,7 @@ function allerRevanche(r) {
   window.location.href =
     "duel.html?m=" + encodeURIComponent(r.code) +
     "&slot=" + nouveauSlot +
+    "&prec=" + encodeURIComponent(matchId) +
     (nouveauSlot === 1
       ? "&n=" + encodeURIComponent(data.niveau || niveauDemande) +
         "&mat=" + encodeURIComponent(data.matiere || matiereDemandee || "tous")
@@ -560,6 +789,18 @@ async function revanche() {
 function majRevanche() {
   const b = $("btn-revanche");
   const r = data.revanche;
+
+  // L'adversaire est parti sans proposer de revanche : inutile d'en lancer une
+  const sAdv = statutAdv();
+  const propose = !!(r && r.code && r.par === uidAdv());
+  if ((sAdv === "parti" || sAdv === "refus") && !propose) {
+    b.disabled = true;
+    b.textContent = "⚔️ Revanche";
+    $("fin-revanche").textContent = "😕 " + nomAdvTexte + " ne veut plus continuer : il a quitté le duel.";
+    return;
+  }
+  b.disabled = false;
+
   if (r && r.code) {
     if (r.par === uid) {
       b.textContent = "▶️ Lancer la revanche";
@@ -583,6 +824,8 @@ function finDuel(calc) {
   $("zone-question").hidden = true;
   $("zone-fin").hidden = false;
   $("chrono").textContent = "";
+  const sortie = $("sortie-duel");
+  if (sortie) sortie.hidden = true;
   const vMoi = slot === 1 ? calc.v1 : calc.v2;
   const vAdv = slot === 1 ? calc.v2 : calc.v1;
   let titre = "🤝 Match nul";
@@ -598,6 +841,7 @@ function finDuel(calc) {
 
   regler(vMoi, vAdv);
   enregistrerResultat(vMoi, vAdv);
+  majSerie(true, vMoi, vAdv);
 
   let detail = "Score : " + vMoi + " – " + vAdv;
   if (mise > 0) detail += "\n" + (resumeMise || "Calcul de la mise…");
@@ -613,6 +857,11 @@ function afficher() {
   $("mise-info").textContent = mise > 0 ? "Mise " + mise + " 🪙" : "Sans mise";
 
   if (!data.j1 || !data.j2) {
+    // Celui qui a proposé la revanche attend : l'autre a-t-il refusé ?
+    if (revancheRefusee(now)) {
+      etatSortie("😕 Ton adversaire ne veut pas continuer.\nLa revanche n’aura pas lieu.");
+      return;
+    }
     etat("En attente de l’adversaire…");
     return;
   }
@@ -624,10 +873,15 @@ function afficher() {
   }
 
   chargerNoms();
-  payerMise();
   construireRound();
+  initSerie();
 
   if (!data.lanceLe) {
+    // L'adversaire est parti avant le début : le duel ne démarrera pas
+    if (adversaireAbsent(now)) {
+      etatSortie("😕 Ton adversaire a quitté le duel.\nIl ne rejoindra pas la partie.");
+      return;
+    }
     etat(round ? "Adversaire trouvé, lancement…" : "Préparation des 5 questions…");
     return;
   }
@@ -635,6 +889,8 @@ function afficher() {
     etat("Préparation des 5 questions…");
     return;
   }
+
+  payerMise();
 
   const plan = planning(data, round);
   const calc = calculer(round, data, now);
@@ -646,6 +902,7 @@ function afficher() {
       dernierTic = "d" + reste;
       Sons.tic();
     }
+    majSerie(false);
     etat("Début dans " + reste + " s");
     return;
   }
@@ -667,6 +924,7 @@ function afficher() {
     finDuel(calc);
     return;
   }
+  majSerie(false);
 
   let i = 0;
   while (i < n - 1 && now >= plan[i].suivante) i++;
@@ -701,6 +959,13 @@ async function demarrer() {
 
     await initHorloge();
 
+    installerCentre();
+
+    // Si je quitte l'écran de fin sans lancer de revanche, mon adversaire doit le savoir
+    document.querySelectorAll("#zone-fin a").forEach(function (a) {
+      a.addEventListener("click", signalerRefus);
+    });
+
     // Le bouton « Signaler » n'apparaît qu'une fois le résultat de la question connu
     signal = installerSignalement(
       $("zone-question"),
@@ -733,6 +998,8 @@ async function demarrer() {
     } catch (e) {
       // déjà inscrit (page rechargée) ou place prise : l'écran l'indiquera
     }
+    suivreStatut();
+    surveillerAncien();
     preparerQuestions();
     setInterval(afficher, 250);
   } catch (e) {
