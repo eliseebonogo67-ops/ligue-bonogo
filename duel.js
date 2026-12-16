@@ -16,87 +16,7 @@ import { installerSignalement } from "./signalement.js";
 import { htmlMath } from "./formules.js";
 import { infoMatiere } from "./matieres.js";
 import { tirerDuel, questionParId, noterVus } from "./tirage.js";
-
-// ===== Moteur du duel (réglages modifiables pour les tests) =====
-const DUREE_CULTURE_S = 30;
-const DUREE_CALCUL_S = 45;
-const PAUSE_DEBUT_MS = 6000;
-const TOLERANCE_MS = 1500;
-const REVEAL_MS = 4000;
-const AVANCE_MS = 700; // petite pause avant le résultat quand les deux joueurs ont répondu
-
-// Maths et Physique-Chimie demandent plus de temps (calculs)
-function dureeQuestionMs(q) {
-  const calcul = q.matiere === "maths" || q.matiere === "pc";
-  return (calcul ? DUREE_CALCUL_S : DUREE_CULTURE_S) * 1000;
-}
-
-function reponseValide(rep, p) {
-  if (!rep) return null;
-  if (rep.t < p.debut - TOLERANCE_MS) return null;
-  if (rep.t > p.fin + TOLERANCE_MS) return null;
-  return rep;
-}
-
-// Le planning dépend des réponses : si les deux joueurs ont répondu avant la fin du chrono,
-// le résultat arrive tout de suite et la question suivante démarre plus tôt.
-function planning(donnees, rnd) {
-  let debut = donnees.lanceLe + PAUSE_DEBUT_MS;
-  return rnd.questions.map(function (q, i) {
-    const fin = debut + dureeQuestionMs(q);
-    const rq = (donnees.reponses && donnees.reponses["q" + i]) || {};
-    const r1 = reponseValide(rq[donnees.j1], { debut: debut, fin: fin });
-    const r2 = reponseValide(rq[donnees.j2], { debut: debut, fin: fin });
-    let revele = fin + TOLERANCE_MS;
-    if (r1 && r2) {
-      revele = Math.min(revele, Math.max(debut + 500, Math.max(r1.t, r2.t) + AVANCE_MS));
-    }
-    const p = {
-      debut: debut,
-      fin: fin,
-      revele: revele,
-      suivante: revele + REVEAL_MS
-    };
-    debut = p.suivante;
-    return p;
-  });
-}
-
-// Chaque joueur est jugé seul : vert s'il a trouvé la bonne réponse dans le temps, rouge sinon
-// (mauvaise réponse, pas de réponse, ou retour après la fin du chrono).
-// Les deux joueurs peuvent donc être verts à la même question : la vitesse ne compte plus.
-function resultatQuestion(q, rep1, rep2, p) {
-  const r1 = reponseValide(rep1, p);
-  const r2 = reponseValide(rep2, p);
-  return {
-    c1: r1 ? r1.c : null,
-    c2: r2 ? r2.c : null,
-    ok1: !!r1 && r1.c === q.bonne,
-    ok2: !!r2 && r2.c === q.bonne
-  };
-}
-
-function calculer(rnd, donnees, now) {
-  const plan = planning(donnees, rnd);
-  const resultats = [];
-  let v1 = 0;
-  let v2 = 0;
-
-  rnd.questions.forEach(function (q, i) {
-    const p = plan[i];
-    if (now < p.revele) {
-      resultats.push(null);
-      return;
-    }
-    const rq = (donnees.reponses && donnees.reponses["q" + i]) || {};
-    const res = resultatQuestion(q, rq[donnees.j1], rq[donnees.j2], p);
-    resultats.push(res);
-    if (res.ok1) v1++;
-    if (res.ok2) v2++;
-  });
-
-  return { plan: plan, resultats: resultats, v1: v1, v2: v2 };
-}
+import { planning, calculer, tableau, resultatDuelTermine, cleRencontre } from "./moteurduel.js";
 
 // ===== Code de revanche =====
 const LETTRES = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -176,18 +96,6 @@ function uidAdv() {
   return slot === 1 ? data.j2 : data.j1;
 }
 
-function tableau(v) {
-  if (Array.isArray(v)) return v;
-  if (!v || typeof v !== "object") return [];
-  return Object.keys(v)
-    .sort(function (a, b) {
-      return Number(a) - Number(b);
-    })
-    .map(function (k) {
-      return v[k];
-    });
-}
-
 function emojiAnimal(p) {
   const a = article(p && p.animal ? p.animal : DEFAUTS.animal) || article(DEFAUTS.animal);
   return a.emoji;
@@ -245,24 +153,6 @@ function construireRound() {
 
 // ===== Série de duels (revanches enchaînées) =====
 
-// Résultat d'un duel terminé, recalculé à partir de ses réponses : personne ne peut tricher sur la série
-function resultatDuelTermine(d) {
-  if (!d || !d.j1 || !d.j2 || !d.qs || !d.lanceLe) return null;
-  const questions = tableau(d.qs).map(function (id) {
-    return questionParId(id);
-  });
-  if (
-    questions.length !== 5 ||
-    questions.some(function (q) {
-      return !q;
-    })
-  ) {
-    return null;
-  }
-  const calc = calculer({ id: "duel", questions: questions }, d, Infinity);
-  return { j1: d.j1, j2: d.j2, v1: calc.v1, v2: calc.v2 };
-}
-
 // Remonte la chaîne des revanches (duel précédent, puis celui d'avant…) et compte les victoires de chacun
 async function chargerSerie(precId, j1, j2) {
   const res = { gains: {}, matchs: 0, nuls: 0 };
@@ -300,23 +190,33 @@ async function initSerie() {
   }
 }
 
-// Au milieu du bandeau : le score de la série (ex. « 1 – 0 » = duels gagnés par toi – par ton adversaire)
+// Au milieu du bandeau : le score de la série (ex. « 1 – 0 » = duels gagnés par toi – par ton adversaire).
+// Il est volontairement petit et étroit : les carreaux vert et rouge restent alignés sur une seule ligne.
 function installerCentre() {
   const miseEl = $("mise-info");
   if (!miseEl || !miseEl.parentNode || $("serie-direct")) return;
   const boite = document.createElement("div");
   boite.id = "serie-direct";
   boite.hidden = true;
-  boite.style.cssText = "margin-top:6px;text-align:center;line-height:1.1;";
+  boite.style.cssText = "margin:4px auto 0;text-align:center;line-height:1.15;max-width:104px;";
   const gros = document.createElement("div");
   gros.id = "serie-score";
-  gros.style.cssText = "font-size:36px;font-weight:900;letter-spacing:2px;";
+  gros.style.cssText = "font-size:22px;font-weight:900;letter-spacing:1px;white-space:nowrap;";
   const etatS = document.createElement("div");
   etatS.id = "serie-etat";
-  etatS.style.cssText = "margin-top:4px;font-size:12px;font-weight:800;";
+  etatS.style.cssText = "margin-top:2px;font-size:10px;font-weight:800;white-space:nowrap;";
+  const nulsS = document.createElement("div");
+  nulsS.id = "serie-nuls";
+  nulsS.style.cssText = "font-size:10px;font-weight:700;color:#aab4ff;white-space:nowrap;";
   boite.appendChild(gros);
   boite.appendChild(etatS);
+  boite.appendChild(nulsS);
   miseEl.parentNode.insertBefore(boite, miseEl.nextSibling);
+  // jamais de retour à la ligne dans les carreaux : 5 carreaux tiennent sur une ligne
+  ["marques-moi", "marques-adv"].forEach(function (id) {
+    const e = $(id);
+    if (e) e.style.whiteSpace = "nowrap";
+  });
 }
 
 // termine : le duel en cours est fini, on l'ajoute à la série
@@ -345,8 +245,9 @@ function majSerie(termine, vMoi, vAdv) {
   $("serie-score").textContent = gM + " – " + gA;
   $("serie-score").style.color = couleur;
   $("serie-etat").style.color = couleur;
-  const mene = gM > gA ? "Tu mènes" : gM < gA ? "Tu es derrière" : "Égalité";
-  $("serie-etat").textContent = "Série · " + mene + (nuls ? " · " + nuls + " nul" + (nuls > 1 ? "s" : "") : "");
+  const mene = gM > gA ? "tu mènes" : gM < gA ? "derrière" : "égalité";
+  $("serie-etat").textContent = "Série · " + mene;
+  $("serie-nuls").textContent = nuls ? nuls + " nul" + (nuls > 1 ? "s" : "") : "";
 }
 
 // ===== Présence : savoir si l'adversaire est toujours là =====
@@ -687,6 +588,25 @@ async function regler(vMoi, vAdv) {
   }
 }
 
+// Les deux adversaires écrivent le MÊME résultat au MÊME endroit (le premier arrivé l'inscrit, l'autre est ignoré).
+// « Mes duels » compte à partir de là : les deux téléphones affichent donc exactement le même score.
+let rencontrePubliee = false;
+async function publierRencontre(vMoi, vAdv) {
+  if (rencontrePubliee || !data.j1 || !data.j2) return;
+  rencontrePubliee = true;
+  const moi = uid;
+  const lui = uidAdv();
+  const premierEstMoi = moi < lui;
+  try {
+    await set(ref(db, "rencontres/" + cleRencontre(moi, lui) + "/" + matchId), {
+      a: premierEstMoi ? vMoi : vAdv,
+      b: premierEstMoi ? vAdv : vMoi
+    });
+  } catch (e) {
+    // déjà inscrit par l'adversaire : c'est bien
+  }
+}
+
 function pluriel(n, mot) {
   return n + " " + mot + (n > 1 ? "s" : "");
 }
@@ -841,6 +761,7 @@ function finDuel(calc) {
 
   regler(vMoi, vAdv);
   enregistrerResultat(vMoi, vAdv);
+  publierRencontre(vMoi, vAdv);
   majSerie(true, vMoi, vAdv);
 
   let detail = "Score : " + vMoi + " – " + vAdv;
