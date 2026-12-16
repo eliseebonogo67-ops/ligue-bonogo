@@ -1,7 +1,9 @@
 // Formules mathématiques, physiques et chimiques « comme en classe ».
 // Écris une formule entre dollars : $\cos(x) + \ln(x)$, $\sqrt{2^5 \times 3^5}$, $\frac{a+b}{2}$, $\ce{H2SO4}$…
-// Elle est dessinée par KaTeX (la même mise en forme que les manuels). Hors dollars, les écritures simples
-// (√6, x^2, H_2O, ², °…) restent comprises. Tout le reste du texte est affiché tel quel : jamais exécuté.
+// Elle est dessinée par KaTeX (la même mise en forme que les manuels). Hors dollars, les écritures « à plat »
+// (R1, (R1+R2)/2, Un+1, ∫₀¹ x dx, √6, H_2O…) sont reconnues automatiquement. Tout le reste du texte est
+// affiché tel quel : jamais exécuté.
+import { segmenterAuto } from "./formulesauto.js";
 
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/";
 
@@ -334,6 +336,15 @@ function rendreFormule(latex, enBloc) {
   return "<span>" + rendre(l) + "</span>";
 }
 
+// Texte ordinaire : les formules écrites « à plat » (R1, (R1+R2)/2, Un+1, ∫…) sont reconnues et mises en forme
+function rendreTexteAuto(t) {
+  return segmenterAuto(t)
+    .map(function (p) {
+      return p.math ? rendreFormule(p.s, false) : rendreTexte(p.s);
+    })
+    .join("");
+}
+
 const FORMULE = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/;
 
 // Transforme un texte de question en HTML sûr
@@ -343,7 +354,7 @@ export function htmlMath(texte) {
   return t
     .split(FORMULE)
     .map(function (morceau, i) {
-      if (i % 2 === 0) return rendreTexte(morceau);
+      if (i % 2 === 0) return rendreTexteAuto(morceau);
       if (morceau.indexOf("$$") === 0) return rendreFormule(morceau.slice(2, -2), true);
       if (morceau.indexOf("$") === 0) return rendreFormule(morceau.slice(1, -1), false);
       return rendreFormule(morceau.slice(2, -2), morceau.charAt(1) === "[");
@@ -476,4 +487,4 @@ export function installerClavierSymboles(conteneur, zoneChamps) {
     "Les formules s'écrivent entre dollars, par exemple $\\cos(x)$ ou $\\sqrt{7}$. Les symboles simples (π, °, ≤…) se placent directement dans le texte. L'aperçu en dessous montre le résultat.";
   details.appendChild(aide);
   conteneur.appendChild(details);
-  }
+      }
