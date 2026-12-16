@@ -39,6 +39,13 @@
     font-weight: 600;
     font-size: 12px;
   }
+  .sync {
+    margin: 6px 0 0;
+    text-align: center;
+    color: #aab4ff;
+    font-size: 12px;
+    font-weight: 700;
+  }
   .ami {
     display: flex;
     align-items: center;
@@ -107,10 +114,11 @@
   <p id="alerte" class="alerte"></p>
 
   <div id="bilan" class="bilan">Chargement…</div>
+  <p id="sync" class="sync"></p>
   <div id="liste"></div>
 
   <a class="btn bleu" href="defi.html" style="margin-top: 26px; font-size: 17px; padding: 14px;"><span class="ic">⚔️</span>Défier un ami</a>
-  <p class="message">Chaque duel est enregistré à la fin du match. Le score « Toi – Lui » compte tes victoires et les siennes.</p>
+  <p class="message">Le score « Toi – Lui » compte les duels gagnés par chacun. Il est calculé de la même façon pour vous deux : vous voyez les mêmes chiffres.</p>
   <div style="height: 70px;"></div>
 
 </div>
@@ -129,13 +137,105 @@
 
 <script type="module">
 import { signInAnonymously } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
-import { ref, get } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
+import { ref, get, set } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
 import { auth, db } from "./firebase.js";
 import { article, DEFAUTS, remplirAvatar } from "./profil.js";
+import { resultatDuelTermine, cleRencontre } from "./moteurduel.js";
 
 const $ = function (id) {
   return document.getElementById(id);
 };
+
+const CLE_OK = "ligue_rencontres_ok";
+const PAR_VISITE = 60;
+
+function lireOk() {
+  try {
+    const h = JSON.parse(localStorage.getItem(CLE_OK) || "{}");
+    return h && typeof h === "object" ? h : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function noterOk(id) {
+  try {
+    const h = lireOk();
+    h[id] = 1;
+    localStorage.setItem(CLE_OK, JSON.stringify(h));
+  } catch (e) {
+    // sans importance
+  }
+}
+
+// Mes duels vus et enregistrés par mon téléphone : on les inscrit dans le registre commun
+// (si l'adversaire ne l'a pas déjà fait), pour que vous ayez tous les deux exactement les mêmes scores.
+async function synchroniser(uid, vus, adversaires) {
+  const ok = lireOk();
+  const aFaire = Object.keys(vus).filter(function (id) {
+    return !ok[id];
+  });
+  const lot = aFaire.slice(0, PAR_VISITE);
+
+  for (let i = 0; i < lot.length; i += 8) {
+    const groupe = lot.slice(i, i + 8);
+    await Promise.all(
+      groupe.map(async function (id) {
+        try {
+          const s = await get(ref(db, "duels/" + id));
+          if (!s.exists()) {
+            noterOk(id);
+            return;
+          }
+          const d = s.val();
+          if (d.j1 !== uid && d.j2 !== uid) {
+            noterOk(id);
+            return;
+          }
+          const autre = d.j1 === uid ? d.j2 : d.j1;
+          if (autre) adversaires[autre] = true;
+          const r = resultatDuelTermine(d);
+          if (!r) {
+            // questions supprimées depuis : impossible de recalculer ce duel
+            noterOk(id);
+            return;
+          }
+          const vMoi = d.j1 === uid ? r.v1 : r.v2;
+          const vLui = d.j1 === uid ? r.v2 : r.v1;
+          const premierEstMoi = uid < autre;
+          try {
+            await set(ref(db, "rencontres/" + cleRencontre(uid, autre) + "/" + id), {
+              a: premierEstMoi ? vMoi : vLui,
+              b: premierEstMoi ? vLui : vMoi
+            });
+          } catch (e) {
+            if (e.code !== "PERMISSION_DENIED") throw e; // déjà inscrit par l'adversaire : c'est bien
+          }
+          noterOk(id);
+        } catch (e) {
+          // problème de réseau : on réessaiera à la prochaine visite
+        }
+      })
+    );
+  }
+  return aFaire.length - lot.length;
+}
+
+// Victoires, défaites et nuls de « moi » contre « autre », à partir du registre commun
+function compter(uid, autre, rencontres) {
+  const moiPremier = uid < autre;
+  const res = { v: 0, d: 0, n: 0 };
+  Object.keys(rencontres || {}).forEach(function (id) {
+    const r = rencontres[id];
+    if (!r || typeof r.a !== "number" || typeof r.b !== "number") return;
+    const moi = moiPremier ? r.a : r.b;
+    const lui = moiPremier ? r.b : r.a;
+    if (moi > lui) res.v++;
+    else if (moi < lui) res.d++;
+    else res.n++;
+  });
+  return res;
+}
 
 function ligne(id, f, p) {
   const titre = article(p.titre) || article(DEFAUTS.titre);
@@ -165,7 +265,7 @@ function ligne(id, f, p) {
   score.className = "score";
   score.textContent = v + " – " + d;
   const petit = document.createElement("small");
-  petit.textContent = v > d ? "tu mènes 🟢" : v < d ? "il mène 🔴" : "égalité ⚪";
+  petit.textContent = (v > d ? "tu mènes 🟢" : v < d ? "il mène 🔴" : "égalité ⚪") + (f.n ? " · " + f.n + " nul" + (f.n > 1 ? "s" : "") : "");
   score.appendChild(petit);
 
   div.appendChild(mini);
@@ -180,42 +280,30 @@ async function demarrer() {
     const uid = cred.user.uid;
 
     const lectures = await Promise.all([
-      get(ref(db, "profils/" + uid + "/duels")),
-      get(ref(db, "joueurs/" + uid + "/face"))
+      get(ref(db, "joueurs/" + uid + "/face")),
+      get(ref(db, "joueurs/" + uid + "/duelsVus"))
     ]);
-    const g = lectures[0].exists() ? lectures[0].val() : {};
-    const faces = lectures[1].exists() ? lectures[1].val() : {};
+    const faces = lectures[0].exists() ? lectures[0].val() : {};
+    const vus = lectures[1].exists() ? lectures[1].val() : {};
 
-    const v = g.v || 0;
-    const d = g.d || 0;
-    const n = g.n || 0;
-    const bilan = $("bilan");
-    bilan.innerHTML = "";
-    const titre = document.createElement("div");
-    titre.textContent = v + " victoire" + (v > 1 ? "s" : "") + " · " + d + " défaite" + (d > 1 ? "s" : "");
-    bilan.appendChild(titre);
-    if (n > 0) {
-      const petit = document.createElement("small");
-      petit.textContent = n + " match" + (n > 1 ? "s" : "") + " nul" + (n > 1 ? "s" : "");
-      bilan.appendChild(petit);
-    }
-
-    const ids = Object.keys(faces).sort(function (a, b) {
-      const ta = (faces[a].v || 0) + (faces[a].d || 0) + (faces[a].n || 0);
-      const tb = (faces[b].v || 0) + (faces[b].d || 0) + (faces[b].n || 0);
-      return tb - ta;
+    // 1) on met le registre commun à jour avec mes anciens duels
+    const adversaires = {};
+    Object.keys(faces).forEach(function (id) {
+      adversaires[id] = true;
     });
+    $("sync").textContent = "Mise à jour de l’historique…";
+    const reste = await synchroniser(uid, vus, adversaires);
+    $("sync").textContent = reste > 0 ? "Historique en cours de mise à jour (" + reste + " duels restants) : reviens dans un instant." : "";
 
-    const zone = $("liste");
-    zone.innerHTML = "";
-    if (ids.length === 0) {
-      const vide = document.createElement("p");
-      vide.className = "message";
-      vide.textContent = "Aucun duel enregistré pour le moment. Défie un ami !";
-      zone.appendChild(vide);
-      return;
-    }
-
+    // 2) on compte à partir du registre commun
+    const ids = Object.keys(adversaires);
+    const registres = await Promise.all(
+      ids.map(function (id) {
+        return get(ref(db, "rencontres/" + cleRencontre(uid, id))).then(function (s) {
+          return s.exists() ? s.val() : {};
+        });
+      })
+    );
     const profils = await Promise.all(
       ids.map(function (id) {
         return get(ref(db, "profils/" + id)).then(function (s) {
@@ -223,8 +311,50 @@ async function demarrer() {
         });
       })
     );
-    ids.forEach(function (id, i) {
-      zone.appendChild(ligne(id, faces[id], profils[i]));
+
+    const lignes = ids.map(function (id, i) {
+      let c = compter(uid, id, registres[i]);
+      // Adversaire dont les duels sont plus anciens que le registre commun : on garde l'ancien compteur
+      if (c.v + c.d + c.n === 0 && faces[id]) {
+        c = { v: faces[id].v || 0, d: faces[id].d || 0, n: faces[id].n || 0 };
+      }
+      return { id: id, f: c, p: profils[i] };
+    });
+    lignes.sort(function (a, b) {
+      return b.f.v + b.f.d + b.f.n - (a.f.v + a.f.d + a.f.n);
+    });
+
+    let tv = 0;
+    let td = 0;
+    let tn = 0;
+    lignes.forEach(function (l) {
+      tv += l.f.v;
+      td += l.f.d;
+      tn += l.f.n;
+    });
+
+    const bilan = $("bilan");
+    bilan.innerHTML = "";
+    const titre = document.createElement("div");
+    titre.textContent = tv + " victoire" + (tv > 1 ? "s" : "") + " · " + td + " défaite" + (td > 1 ? "s" : "");
+    bilan.appendChild(titre);
+    if (tn > 0) {
+      const petit = document.createElement("small");
+      petit.textContent = tn + " match" + (tn > 1 ? "s" : "") + " nul" + (tn > 1 ? "s" : "");
+      bilan.appendChild(petit);
+    }
+
+    const zone = $("liste");
+    zone.innerHTML = "";
+    if (lignes.length === 0) {
+      const vide = document.createElement("p");
+      vide.className = "message";
+      vide.textContent = "Aucun duel enregistré pour le moment. Défie un ami !";
+      zone.appendChild(vide);
+      return;
+    }
+    lignes.forEach(function (l) {
+      zone.appendChild(ligne(l.id, l.f, l.p));
     });
   } catch (e) {
     $("alerte").textContent = "Impossible de charger tes duels : " + (e.code || e.message);
@@ -235,4 +365,4 @@ async function demarrer() {
 demarrer();
 </script>
 </body>
-  </html>
+</html>
