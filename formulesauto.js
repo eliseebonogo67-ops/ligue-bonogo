@@ -42,6 +42,8 @@ function aDeclencheur(r) {
     /(?<![\d\/.,])\d+\s*\/\s*\d+(?![\d\/])/.test(r) ||
     /\b[UVWuvw]n\b/.test(r) ||
     /(?<![A-Za-z])[A-Z]\s*\/\s*[A-Z](?![A-Za-z])/.test(r) ||
+    /(?<![A-Za-z0-9.,\/])\d+(?:[.,]\d+)?\s*\/\s*[xyznt](?![A-Za-z])/.test(r) ||
+    /(?<![A-Za-z0-9.,\/])(?:\d+|[A-Za-z])\s*\/\s*\(/.test(r) ||
     /\b(?:mm|cm|dm|km|ha)[23]\b/.test(r)
   );
 }
@@ -73,7 +75,7 @@ export function plainToLatex(brut) {
   t = t.replace(/(\d)\s*(mm|cm|dm|km|ha|m)([23])(?![A-Za-z0-9])/g, "$1\\,\\mathrm{$2}^{$3}");
   t = t.replace(/(?<![A-Za-z\\])(mm|cm|dm|km|ha)([23])(?![A-Za-z0-9])/g, "\\mathrm{$1}^{$2}");
 
-  // fractions : (R1+R2)/2, (x+1)/(x-1), 3/4, R1/R2
+  // fractions : (R1+R2)/2, (x+1)/(x-1), 3/4, 1/√x, 1/x, 1/(x+1), R1/R2
   t = t.replace(
     /(?<![A-Za-z0-9}])\(([^()]+)\)\s*\/\s*(\([^()]+\)|[A-Za-z]\d*|\d+(?:[.,]\d+)?)/g,
     function (m, a, b) {
@@ -81,6 +83,9 @@ export function plainToLatex(brut) {
     }
   );
   t = t.replace(/(?<![\d\/.,])(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)(?![\d\/])/g, "\\frac{$1}{$2}");
+  t = t.replace(/(?<![A-Za-z0-9.,\/])(\d+(?:[.,]\d+)?|[A-Za-z])\s*\/\s*(\\sqrt\{[^{}]*\})/g, "\\frac{$1}{$2}");
+  t = t.replace(/(?<![A-Za-z0-9.,\/])(\d+(?:[.,]\d+)?)\s*\/\s*([xyznt])(?![A-Za-z])/g, "\\frac{$1}{$2}");
+  t = t.replace(/(?<![A-Za-z0-9.,\/])(\d+(?:[.,]\d+)?|[A-Za-z])\s*\/\s*\(([^()]+)\)/g, "\\frac{$1}{$2}");
   t = t.replace(/\b([A-Za-z]\d+)\s*\/\s*([A-Za-z]\d+)\b/g, "\\frac{$1}{$2}");
   t = t.replace(/(?<![A-Za-z])([A-Z])\s*\/\s*([A-Z])(?![A-Za-z])/g, "\\frac{$1}{$2}");
 
@@ -113,13 +118,30 @@ export function plainToLatex(brut) {
   });
   t = t.replace(/(?<![\\])([A-Za-z])(\d{1,2})(?![\d])/g, "$1_{$2}");
 
+  // petit espace avant dx, dt… dans une intégrale
+  if (t.indexOf("\\int") !== -1) {
+    t = t.replace(/(\S)\s+d([xyzt])(?![A-Za-z])/g, "$1\\,d$2");
+  }
+
   t = t.replace(/\*/g, "\\times ").replace(/°/g, "^\\circ ");
   return t;
 }
 
+// « ∫ de 0 à 1 de 1/√x dx » : une seule intégrale, avec ses bornes en haut et en bas
+const INTEGRALE_FRANCAISE = /∫\s*(?:de\s+)?(\S+)\s+à\s+(\S+)\s+(?:de\s+)?(.+?)\s+d([xyzt])(?![A-Za-z])/;
+
 // Découpe un texte en morceaux : texte ordinaire ou formule (déjà en LaTeX)
 export function segmenterAuto(texte) {
-  const jetons = String(texte).split(/(\s+)/);
+  const brutTexte = String(texte);
+  const mi = INTEGRALE_FRANCAISE.exec(brutTexte);
+  if (mi) {
+    const avant = brutTexte.slice(0, mi.index);
+    const apres = brutTexte.slice(mi.index + mi[0].length);
+    const latex =
+      "\\int_{" + plainToLatex(mi[1]) + "}^{" + plainToLatex(mi[2]) + "} " + plainToLatex(mi[3]) + "\\,d" + mi[4];
+    return segmenterAuto(avant).concat([{ math: true, s: latex }], segmenterAuto(apres));
+  }
+  const jetons = brutTexte.split(/(\s+)/);
   const sortie = [];
   let run = null;
   let sepEnAttente = "";
@@ -185,4 +207,4 @@ export function segmenterAuto(texte) {
   fermer();
   texteBrut(sepEnAttente);
   return sortie;
-}
+    }
