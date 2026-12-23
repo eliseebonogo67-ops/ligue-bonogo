@@ -45,6 +45,28 @@
     font-size: 17px;
     font-weight: 700;
   }
+  .champ {
+    position: relative;
+    margin-bottom: 12px;
+  }
+  .champ input {
+    margin-bottom: 0;
+    padding-right: 58px;
+  }
+  .oeil {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 46px;
+    height: 40px;
+    border: 0;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    font-size: 20px;
+    cursor: pointer;
+  }
   .petit {
     margin-top: 10px;
     padding: 12px;
@@ -67,16 +89,20 @@
   .lien-texte {
     display: block;
     margin: 12px auto 0;
-    padding: 6px;
+    padding: 10px 14px;
     border: 0;
     background: none;
     color: #aab4ff;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
     text-decoration: underline;
     cursor: pointer;
     text-align: center;
+  }
+  .lien-texte:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
   .danger {
     border-color: #b03b4a;
@@ -89,6 +115,26 @@
   .liens-legaux a {
     color: #aab4ff;
     margin: 0 8px;
+  }
+  .toast {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 20px;
+    z-index: 30;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 2px solid #ffd54a;
+    background: #0f1b6b;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  }
+  .toast[hidden] {
+    display: none;
   }
 </style>
 </head>
@@ -111,9 +157,15 @@
     <label for="email-lier">Adresse e-mail</label>
     <input id="email-lier" type="email" autocomplete="email" placeholder="ton.email@exemple.com">
     <label for="mdp-lier">Mot de passe (8 caractères minimum)</label>
-    <input id="mdp-lier" type="password" autocomplete="new-password">
+    <div class="champ">
+      <input id="mdp-lier" type="password" autocomplete="new-password">
+      <button type="button" class="oeil" aria-label="Afficher le mot de passe">👁️</button>
+    </div>
     <label for="mdp-lier2">Répète le mot de passe</label>
-    <input id="mdp-lier2" type="password" autocomplete="new-password">
+    <div class="champ">
+      <input id="mdp-lier2" type="password" autocomplete="new-password">
+      <button type="button" class="oeil" aria-label="Afficher le mot de passe">👁️</button>
+    </div>
     <button id="btn-lier" class="btn vert petit">🔒 Protéger mon compte</button>
   </section>
 
@@ -123,9 +175,12 @@
     <label for="email-co">Adresse e-mail</label>
     <input id="email-co" type="email" autocomplete="email">
     <label for="mdp-co">Mot de passe</label>
-    <input id="mdp-co" type="password" autocomplete="current-password">
+    <div class="champ">
+      <input id="mdp-co" type="password" autocomplete="current-password">
+      <button type="button" class="oeil" aria-label="Afficher le mot de passe">👁️</button>
+    </div>
     <button id="btn-connexion" class="btn bleu petit">Me connecter</button>
-    <button id="btn-oubli" class="lien-texte">Mot de passe oublié ?</button>
+    <button id="btn-oubli" class="lien-texte" type="button">Mot de passe oublié ?</button>
   </section>
 
   <!-- Compte protégé -->
@@ -142,7 +197,10 @@
     <div class="ruban">SUPPRIMER MON COMPTE</div>
     <p class="aide">Cette action est définitive : ton profil, ton pseudo, tes pièces, ton XP, tes achats, tes statistiques et ton abonnement enregistré sont effacés. Si tu es abonné via Google Play, résilie aussi l’abonnement dans Google Play.</p>
     <label for="mdp-sup" id="label-mdp-sup" hidden>Ton mot de passe</label>
-    <input id="mdp-sup" type="password" autocomplete="current-password" hidden>
+    <div class="champ" id="champ-mdp-sup" hidden>
+      <input id="mdp-sup" type="password" autocomplete="current-password">
+      <button type="button" class="oeil" aria-label="Afficher le mot de passe">👁️</button>
+    </div>
     <label for="confirm-sup">Écris SUPPRIMER pour confirmer</label>
     <input id="confirm-sup" type="text" autocomplete="off">
     <button id="btn-supprimer" class="btn jaune petit danger">🗑️ Supprimer mon compte et mes données</button>
@@ -153,9 +211,11 @@
     <a href="conditions.html">Conditions</a>
     <a href="suppression.html">Suppression</a>
   </p>
-  <div style="height: 70px;"></div>
+  <div style="height: 90px;"></div>
 
 </div>
+
+<p id="toast" class="toast" hidden></p>
 
 <script>
   window.addEventListener("error", function (e) {
@@ -188,8 +248,20 @@ const $ = function (id) {
   return document.getElementById(id);
 };
 
+let minuteurToast = null;
+
+// Le message s'affiche en bandeau fixe en bas de l'écran : visible quelle que soit la position dans la page
 function dire(texte) {
   $("msg").textContent = texte;
+  const t = $("toast");
+  t.textContent = texte;
+  t.hidden = !texte;
+  clearTimeout(minuteurToast);
+  if (texte) {
+    minuteurToast = setTimeout(function () {
+      t.hidden = true;
+    }, 9000);
+  }
 }
 
 function messageErreur(e) {
@@ -198,6 +270,7 @@ function messageErreur(e) {
     return "Cet e-mail a déjà un compte. Utilise « J’ai déjà un compte » plus bas.";
   }
   if (c === "auth/invalid-email") return "Adresse e-mail invalide.";
+  if (c === "auth/missing-email") return "Écris ton adresse e-mail.";
   if (c === "auth/weak-password") return "Mot de passe trop faible : 8 caractères minimum.";
   if (c === "auth/operation-not-allowed") {
     return "La connexion par e-mail n’est pas activée dans Firebase (Authentication, puis Méthode de connexion).";
@@ -223,7 +296,7 @@ function afficherEtat() {
   $("bloc-connexion").hidden = false;
   $("bloc-protege").hidden = invite;
   $("email-affiche").textContent = invite ? "" : u.email || "";
-  $("mdp-sup").hidden = invite;
+  $("champ-mdp-sup").hidden = invite;
   $("label-mdp-sup").hidden = invite;
 }
 
@@ -243,7 +316,7 @@ async function proteger() {
     await linkWithCredential(u, EmailAuthProvider.credential(email, mdp));
     try {
       await sendEmailVerification(authReel.currentUser);
-      dire("✓ Compte protégé. Un e-mail de confirmation t’a été envoyé : vérifie qu’il est bien arrivé.");
+      dire("✓ Compte protégé. Un e-mail de confirmation t’a été envoyé : vérifie qu’il est bien arrivé (regarde aussi les courriers indésirables).");
     } catch (e) {
       dire("✓ Compte protégé.");
     }
@@ -278,18 +351,25 @@ async function seConnecter() {
   }
 }
 
+// L'e-mail peut avoir été écrit dans l'une ou l'autre des deux cases
 async function motDePasseOublie() {
-  const email = $("email-co").value.trim();
+  const email = $("email-co").value.trim() || $("email-lier").value.trim();
   if (!email) {
-    dire("Écris d’abord ton e-mail dans la case ci-dessus.");
+    $("email-co").focus();
+    dire("Écris d’abord ton e-mail dans la case « Adresse e-mail » au-dessus, puis touche « Mot de passe oublié ? ».");
     return;
   }
+  const b = $("btn-oubli");
+  b.disabled = true;
+  b.textContent = "Envoi en cours…";
   try {
     await sendPasswordResetEmail(authReel, email);
-    dire("Si cet e-mail a un compte, un message pour changer le mot de passe vient d’être envoyé.");
+    dire("✓ Si un compte existe avec « " + email + " », un message pour changer le mot de passe vient d’être envoyé. Regarde aussi dans les courriers indésirables (spam).");
   } catch (e) {
     dire(messageErreur(e));
   }
+  b.disabled = false;
+  b.textContent = "Mot de passe oublié ?";
 }
 
 async function changerMotDePasse() {
@@ -297,7 +377,7 @@ async function changerMotDePasse() {
   if (!u || !u.email) return;
   try {
     await sendPasswordResetEmail(authReel, u.email);
-    dire("Un message pour changer ton mot de passe a été envoyé à " + u.email + ".");
+    dire("✓ Un message pour changer ton mot de passe a été envoyé à " + u.email + ". Regarde aussi dans les courriers indésirables (spam).");
   } catch (e) {
     dire(messageErreur(e));
   }
@@ -386,6 +466,17 @@ async function supprimer() {
   }
 }
 
+// L'œil : montre ou cache le mot de passe du champ voisin
+document.querySelectorAll(".oeil").forEach(function (b) {
+  b.addEventListener("click", function () {
+    const champ = b.parentNode.querySelector("input");
+    const montrer = champ.type === "password";
+    champ.type = montrer ? "text" : "password";
+    b.textContent = montrer ? "🙈" : "👁️";
+    b.setAttribute("aria-label", montrer ? "Cacher le mot de passe" : "Afficher le mot de passe");
+  });
+});
+
 $("btn-lier").addEventListener("click", proteger);
 $("btn-connexion").addEventListener("click", seConnecter);
 $("btn-oubli").addEventListener("click", motDePasseOublie);
@@ -396,4 +487,4 @@ $("btn-supprimer").addEventListener("click", supprimer);
 afficherEtat();
 </script>
 </body>
-  </html>
+</html>
