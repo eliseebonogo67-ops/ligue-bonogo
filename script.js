@@ -8,6 +8,7 @@ import { ordreAleatoire } from "./outils.js";
 import { Sons, animerCompteur } from "./sons.js";
 import { aujourdhui, gradeDe, totalXp } from "./progression.js";
 import { assurerCompte } from "./abonnement.js";
+import { enLigne, chargerJoueur, enfiler, lireReussites, ecrireReussites, ecrireCache } from "./horsligne.js";
 
 const PLAFOND_JOUR = 50;
 const CLE_HISTO = "ligue_historique";
@@ -95,12 +96,17 @@ function noterRatee(id, juste) {
 // Les questions réussies sur un autre téléphone comptent aussi comme « déjà travaillées »
 async function chargerReussites() {
   if (reussitesSet) return;
-  try {
-    const snap = await get(ref(db, "reussites/" + uid));
-    reussitesSet = new Set(snap.exists() ? Object.keys(snap.val()) : []);
-  } catch (e) {
-    reussitesSet = new Set();
+  if (enLigne()) {
+    try {
+      const snap = await get(ref(db, "reussites/" + uid));
+      reussitesSet = new Set(snap.exists() ? Object.keys(snap.val()) : []);
+      ecrireReussites(uid, reussitesSet);
+      return;
+    } catch (e) {
+      // pas de réseau en réalité : on utilise la copie du téléphone
+    }
   }
+  reussitesSet = lireReussites(uid);
 }
 
 function hasard() {
@@ -453,6 +459,9 @@ function repondre(k) {
 
 // Une écriture par réponse : statistiques du jour, et récompense la première fois seulement
 async function enregistrer(s, q, juste, serie, numero) {
+  // Sans connexion : tout se calcule sur le téléphone et sera envoyé au retour du réseau
+  const hors = !enLigne();
+  if (hors && !reussitesSet) reussitesSet = lireReussites(uid);
   const jour = aujourdhui();
   const base = "joueurs/" + uid + "/";
   const st = fiche.stats[jour] || {};
@@ -474,12 +483,15 @@ async function enregistrer(s, q, juste, serie, numero) {
 
   if (juste) {
     // Chaque question ne rapporte qu'une seule fois (la première réussite)
-    const vue = await get(ref(db, "reussites/" + uid + "/" + q.id));
-    premiere = !vue.exists();
+    if (hors) {
+      premiere = !reussitesSet.has(q.id);
+    } else {
+      const vue = await get(ref(db, "reussites/" + uid + "/" + q.id));
+      premiere = !vue.exists();
+    }
     if (premiere) {
-      let g = 1;
-      if (serie === 3) g += 1;
-      if (serie === 5) g += 2;
+      // 1re bonne réponse d'une série : pas de pièce ; dès la 2e bonne réponse d'affilée : 1 pièce chacune
+      const g = serie >= 2 ? 1 : 0;
       credite = Math.min(g, Math.max(0, PLAFOND_JOUR - gagneAvant));
       xpGagne = 2;
       maj["reussites/" + uid + "/" + q.id] = true;
@@ -491,7 +503,11 @@ async function enregistrer(s, q, juste, serie, numero) {
     }
   }
 
-  await update(ref(db), maj);
+  if (hors) {
+    enfiler(uid, { t: "rep", qid: q.id, juste: juste, serie: serie, jour: jour });
+  } else {
+    await update(ref(db), maj);
+  }
 
   fiche.stats[jour] = Object.assign({}, st, { bonnes: bonnes, repondues: repondues, serie: meilleure });
   if (premiere) {
@@ -505,12 +521,17 @@ async function enregistrer(s, q, juste, serie, numero) {
     }
   }
 
+  if (premiere && reussitesSet && hors) ecrireReussites(uid, reussitesSet);
+  ecrireCache(uid, fiche);
+
   // On met le message à jour seulement si on est encore sur cette question
   if (session === s && s.numero === numero && juste) {
     let texte = "✅ Bonne réponse !";
     if (!premiere) texte += " (déjà réussie : pas de récompense)";
     else if (credite > 0) texte += " +" + credite + " 🪙 · +" + xpGagne + " XP";
+    else if (serie < 2) texte += " +" + xpGagne + " XP · enchaîne une 2ᵉ bonne réponse pour gagner des pièces";
     else texte += " +" + xpGagne + " XP (plafond de pièces du jour atteint)";
+    if (hors && premiere) texte += " 📶";
     $("retour-rep").textContent = texte;
   }
   majSolde();
@@ -537,6 +558,10 @@ function ouvrirSignal() {
 async function envoyerSignal(motif) {
   const q = session && session.q;
   if (!q) return;
+  if (!enLigne()) {
+    $("signal-msg").textContent = "Il faut une connexion internet pour signaler une question.";
+    return;
+  }
   try {
     await set(ref(db, "signalements/" + q.rid + "/" + q.index + "/" + uid), {
       m: motif,
@@ -576,17 +601,23 @@ async function demarrer() {
   try {
     const cred = await signInAnonymously(auth);
     uid = cred.user.uid;
-    // Premier passage : le compte est créé avec les 50 pièces de bienvenue
-    await assurerCompte(uid);
-    const snap = await get(ref(db, "joueurs/" + uid));
-    const v = snap.exists() ? snap.val() : {};
-    fiche = {
+    // Premier passage : le compte est créé avec les 50 pièces de bienvenue (nécessite internet)
+    if (enLigne()) {
+      try {
+        await assurerCompte(uid);
+      } catch (e) {
+        // pas de réseau en réalité : on continue avec la copie du téléphone
+      }
+    }
+    const charge = await chargerJoueur(uid);
+    const v = charge.v;
+    fiche = Object.assign({}, v, {
       pieces: v.pieces || 0,
       jours: v.jours || {},
       xp: v.xp || 0,
       stats: v.stats || {},
       jeux: v.jeux || {}
-    };
+    });
     creerBoutonReviser();
     afficherNiveaux();
   } catch (err) {
