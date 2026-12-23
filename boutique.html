@@ -187,6 +187,7 @@ import { ref, get, set, update } from "https://www.gstatic.com/firebasejs/13.0.0
 import { auth, db } from "./firebase.js";
 import { CATEGORIES, ARTICLES, DEFAUTS, RARETES, memoriser, remplirAvatar } from "./profil.js";
 import { Sons, animerCompteur } from "./sons.js";
+import { enLigne, chargerJoueur, enfiler, ecrireCache } from "./horsligne.js";
 
 const $ = function (id) {
   return document.getElementById(id);
@@ -196,6 +197,7 @@ let uid = null;
 let solde = 0;
 let possedes = {};
 let equipe = {};
+let donnees = {}; // copie complète des données du joueur (pour la mémoire du téléphone)
 let onglet = "animal";
 
 function dire(texte) {
@@ -318,6 +320,20 @@ async function acheter(a) {
     dire("Il te faut " + a.prix + " pièces (tu en as " + solde + "). Entraîne-toi pour en gagner !");
     return;
   }
+  // Sans connexion : l'achat est gardé et confirmé au retour du réseau
+  if (!enLigne()) {
+    const avantHors = solde;
+    enfiler(uid, { t: "achat", id: a.id, prix: a.prix });
+    solde -= a.prix;
+    possedes[a.id] = true;
+    donnees.pieces = solde;
+    donnees.boutique = possedes;
+    ecrireCache(uid, donnees);
+    animerCompteur($("solde"), avantHors, solde, 800);
+    dire("Acheté : " + a.nom + " (hors connexion : confirmé dès que tu seras en ligne). Touche « Équiper » pour le porter.");
+    afficherListe();
+    return;
+  }
   const maj = {};
   maj["joueurs/" + uid + "/pieces"] = solde - a.prix;
   maj["joueurs/" + uid + "/boutique/" + a.id] = true;
@@ -326,6 +342,9 @@ async function acheter(a) {
     const avant = solde;
     solde -= a.prix;
     possedes[a.id] = true;
+    donnees.pieces = solde;
+    donnees.boutique = possedes;
+    ecrireCache(uid, donnees);
     animerCompteur($("solde"), avant, solde, 800);
     dire("Acheté : " + a.nom + ". Touche « Équiper » pour le porter.");
     afficherListe();
@@ -336,8 +355,14 @@ async function acheter(a) {
 
 async function equiper(a) {
   try {
-    await set(ref(db, "joueurs/" + uid + "/equipe/" + a.cat), a.id);
+    if (!enLigne()) {
+      enfiler(uid, { t: "eq", cat: a.cat, id: a.id });
+    } else {
+      await set(ref(db, "joueurs/" + uid + "/equipe/" + a.cat), a.id);
+    }
     equipe[a.cat] = a.id;
+    donnees.equipe = equipe;
+    ecrireCache(uid, donnees);
     memoriser(equipe);
     Sons.bon();
     dire(a.nom + " équipé.");
@@ -351,8 +376,9 @@ async function demarrer() {
   try {
     const cred = await signInAnonymously(auth);
     uid = cred.user.uid;
-    const snap = await get(ref(db, "joueurs/" + uid));
-    const v = snap.exists() ? snap.val() : {};
+    const charge = await chargerJoueur(uid);
+    const v = charge.v;
+    donnees = v;
     solde = v.pieces || 0;
     possedes = v.boutique || {};
     equipe = v.equipe || {};
@@ -361,11 +387,11 @@ async function demarrer() {
     afficherOnglets();
     afficherListe();
   } catch (e) {
-    $("alerte").textContent = "Connexion impossible : " + (e.code || e.message);
+    $("alerte").textContent = "Impossible de charger la boutique : " + (e.code || e.message);
   }
 }
 
 demarrer();
 </script>
 </body>
-  </html>
+</html>
