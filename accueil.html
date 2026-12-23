@@ -34,6 +34,9 @@
     font-size: 14px;
     font-weight: 700;
   }
+  .lien-abo[hidden] {
+    display: none;
+  }
   .alerte-compte {
     display: block;
     margin: 8px 0 0;
@@ -88,7 +91,7 @@
     <a id="lien-admin" class="btn jaune" href="admin.html" style="font-size: 16px; padding: 12px;" hidden>🔧 Administration</a>
     <a id="lien-abonnes" class="btn jaune" href="abonnes.html" style="font-size: 16px; padding: 12px;" hidden>👥 Candidats</a>
   </nav>
-  <a class="lien-abo" href="abonnement.html">⭐ Abonnement</a>
+  <a id="lien-abo" class="lien-abo" href="abonnement.html" hidden>⭐ Abonnement</a>
   <a class="lien-abo" href="compte.html" style="margin-top: 8px;">🔐 Mon compte</a>
   <p id="msg-test" class="message"></p>
   <div style="height: 80px;"></div>
@@ -122,6 +125,7 @@ import {
   CADEAU_PIECES,
   ESSAI_JOURS
 } from "./abonnement.js";
+import { enLigne, chargerJoueur, ecrireCache } from "./horsligne.js";
 
 const $ = function (id) {
   return document.getElementById(id);
@@ -130,8 +134,12 @@ const $ = function (id) {
 let uid = null;
 let v = {};
 
+// Le lien « Abonnement » n'existe que lorsque l'abonnement est réellement activé
+if (ABONNEMENT_ACTIF) $("lien-abo").hidden = false;
+
 // Les boutons Administration et Candidats n'apparaissent que si CET appareil est vraiment l'administrateur
 async function verifierAdmin() {
+  if (!enLigne()) return;
   try {
     const s = await get(ref(db, "admin/uid"));
     const estAdmin = s.exists() && s.val() === uid;
@@ -190,7 +198,7 @@ function afficherDefi() {
 
 // L'état de l'abonnement n'est affiché qu'une fois l'abonnement activé pour le public
 async function afficherAbonnement() {
-  if (!ABONNEMENT_ACTIF) return;
+  if (!ABONNEMENT_ACTIF || !enLigne()) return;
   const s = await lireStatut(uid);
   const a = $("abo-etat");
   if (s.phase === "essai") {
@@ -203,9 +211,10 @@ async function afficherAbonnement() {
   a.hidden = false;
 }
 
+// Les données viennent de la base si on a du réseau, sinon de la copie gardée sur le téléphone
 async function charger() {
-  const snap = await get(ref(db, "joueurs/" + uid));
-  v = snap.exists() ? snap.val() : {};
+  const r = await chargerJoueur(uid);
+  v = r.v;
   afficherProgression();
   afficherDefi();
 }
@@ -214,6 +223,10 @@ async function reclamer() {
   const jour = aujourdhui();
   const d = defiDuJour(jour);
   if ((v.defi && v.defi[jour]) || progresDefi(d, v, jour) < d.cible) return;
+  if (!enLigne()) {
+    $("defi-msg").textContent = "Il faut une connexion internet pour récupérer la récompense.";
+    return;
+  }
 
   const avant = v.pieces || 0;
   const maj = {};
@@ -224,6 +237,7 @@ async function reclamer() {
     v.pieces = avant + d.recompense;
     v.defi = v.defi || {};
     v.defi[jour] = true;
+    ecrireCache(uid, v);
     animerCompteur($("solde"), avant, v.pieces, 900);
     afficherDefi();
     $("defi-msg").textContent = "+" + d.recompense + " 🪙 !";
@@ -236,13 +250,19 @@ async function demarrer() {
   try {
     uid = await connecter();
 
-    // Première visite : 50 pièces offertes (et début de l'essai gratuit)
-    const compte = await assurerCompte(uid);
-    if (compte.nouveau) {
-      $("bienvenue").textContent =
-        "🎁 Bienvenue ! " + CADEAU_PIECES + " pièces offertes" +
-        (ABONNEMENT_ACTIF ? " et " + ESSAI_JOURS + " jours d’essai gratuit." : ".");
-      $("bienvenue").hidden = false;
+    // Première visite : 50 pièces offertes (nécessite internet)
+    if (enLigne()) {
+      try {
+        const compte = await assurerCompte(uid);
+        if (compte.nouveau) {
+          $("bienvenue").textContent =
+            "🎁 Bienvenue ! " + CADEAU_PIECES + " pièces offertes" +
+            (ABONNEMENT_ACTIF ? " et " + ESSAI_JOURS + " jours d’essai gratuit." : ".");
+          $("bienvenue").hidden = false;
+        }
+      } catch (e) {
+        // pas de réseau en réalité : on continue avec la copie du téléphone
+      }
     }
 
     await charger();
@@ -256,7 +276,7 @@ async function demarrer() {
     });
   } catch (e) {
     $("solde").textContent = "?";
-    $("msg-test").textContent = "Erreur : " + (e.code || e.message);
+    $("msg-test").textContent = "Erreur : " + (e.code || "") + " " + e.message;
   }
 }
 
@@ -273,4 +293,4 @@ $("btn-reclamer").addEventListener("click", reclamer);
 demarrer();
 </script>
 </body>
-                                             </html>
+</html>
