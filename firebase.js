@@ -78,3 +78,22 @@ import("./presence.js")
   .catch(function () {
     // la présence n'est pas indispensable au reste du jeu
   });
+
+// Sur toutes les pages : bandeau « hors connexion », écran « connexion requise » pour les parties en ligne,
+// envoi automatique des progrès faits hors connexion
+import("./connexion.js")
+  .then(function (m) {
+    m.demarrerConnexion();
+  })
+  .catch(function () {
+    // le mode hors connexion n'est pas indispensable au reste du jeu
+  });
+
+// L'application peut s'ouvrir sans connexion une fois les fichiers gardés sur le téléphone
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {
+      // l'application fonctionne aussi sans ce mode
+    });
+  });
+}
