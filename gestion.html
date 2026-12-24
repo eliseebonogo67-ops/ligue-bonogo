@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1250">
+<title>Ligue Bonogo - Gestion</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  .retour {
+    display: grid;
+    place-items: center;
+    color: #fff;
+    text-decoration: none;
+    font-weight: 900;
+  }
+  .alerte {
+    min-height: 18px;
+    margin: 10px 0 0;
+    text-align: center;
+    color: #ff8a80;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .bloc {
+    margin: 46px auto 0;
+  }
+  label {
+    display: block;
+    margin: 0 0 6px 4px;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--texte-doux);
+  }
+  input[type="text"] {
+    display: block;
+    width: 100%;
+    padding: 13px;
+    margin-bottom: 12px;
+    border-radius: 14px;
+    border: 3px solid var(--or);
+    background: #0b1250;
+    color: #fff;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .petit {
+    margin-top: 10px;
+    padding: 12px;
+    font-size: 16px;
+  }
+  .aide {
+    margin: 4px 0 10px;
+    color: #cfd6ff;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .danger {
+    border-color: #b03b4a;
+  }
+  .coche {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 0 10px;
+    color: #e6eaff;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .coche input {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+  }
+  .ligne {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 14px;
+  }
+  .ligne span.t {
+    flex: 1;
+    min-width: 0;
+  }
+  .ligne small {
+    display: block;
+    color: #aab4ff;
+  }
+  .mini {
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 2px solid #b03b4a;
+    background: none;
+    color: #ff8a80;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .barre {
+    height: 14px;
+    margin: 10px 0 4px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .barre div {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(#7be046, #2c9e12);
+  }
+  .toast {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 20px;
+    z-index: 30;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 2px solid #ffd54a;
+    background: #0f1b6b;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  }
+  .toast[hidden] {
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="ecran">
+
+  <header class="haut">
+    <a class="icone retour" href="accueil.html">←</a>
+    <b>⚙️ Gestion</b>
+    <a class="icone retour" href="admin.html" style="font-size: 14px;">🔧</a>
+  </header>
+
+  <p id="alerte" class="alerte"></p>
+
+  <section id="bloc-acces" class="popup bloc">
+    <div class="ruban">ACCÈS</div>
+    <p id="role" class="aide">Vérification…</p>
+  </section>
+
+  <div id="zone" hidden>
+
+    <!-- ===== Administrateurs ===== -->
+    <section class="popup bloc">
+      <div class="ruban">ADMINISTRATEURS</div>
+      <p class="aide">L’administrateur principal peut nommer ou retirer des co-administrateurs. Un co-administrateur peut gérer les questions, les candidats et les signalements, mais il ne peut ni nommer d’autres administrateurs, ni lancer une nouvelle saison.</p>
+      <div id="liste-admins"></div>
+      <div id="ajout-admin" hidden>
+        <label for="cible">Pseudo (ou identifiant) du joueur à nommer</label>
+        <input id="cible" type="text" autocomplete="off" placeholder="ex. elisee_boss">
+        <button id="btn-ajouter" class="btn jaune petit">➕ Ajouter comme administrateur</button>
+        <p class="aide">Conseil : demande-lui d’abord de protéger son compte avec un e-mail (Mon compte), sinon il perdrait ses droits en changeant de téléphone.</p>
+      </div>
+    </section>
+
+    <!-- ===== Nouvelle saison ===== -->
+    <section id="bloc-saison" class="popup bloc">
+      <div class="ruban">NOUVELLE SAISON</div>
+      <p id="etat-saison" class="aide"></p>
+      <p class="aide">Une fois par an, tu remets les compteurs à zéro pour que tous les candidats repartent sur un pied d’égalité. Choisis ce qui est remis à zéro :</p>
+      <label class="coche"><input id="o-pieces" type="checkbox" checked> <span>Pièces : tout le monde repart avec 50 pièces</span></label>
+      <label class="coche"><input id="o-xp" type="checkbox" checked> <span>XP, grades, séries, statistiques et défis du jour</span></label>
+      <label class="coche"><input id="o-titres" type="checkbox" checked> <span>Titres mérités (les joueurs repartent « Recrue »)</span></label>
+      <label class="coche"><input id="o-reussites" type="checkbox" checked> <span>Questions déjà réussies (les récompenses d’entraînement peuvent être regagnées)</span></label>
+      <label class="coche"><input id="o-duels" type="checkbox" checked> <span>Bilans de duels (victoires, défaites, « Mes duels »)</span></label>
+      <label class="coche"><input id="o-global" type="checkbox" checked> <span>Palmarès, anciens duels et compétitions</span></label>
+      <label class="coche"><input id="o-boutique" type="checkbox"> <span>Aussi les achats de la boutique (animaux, cadres, thèmes). Laisse décoché pour les garder.</span></label>
+      <p class="aide">Ne sont jamais touchés : les pseudos, les comptes, les abonnements, les questions.</p>
+      <p class="aide">⚠️ Avant de commencer, fais une sauvegarde : console Firebase, Realtime Database, menu ⋮, « Exporter le JSON ».</p>
+      <label for="confirmer">Écris REINITIALISER pour confirmer</label>
+      <input id="confirmer" type="text" autocomplete="off">
+      <button id="btn-saison" class="btn jaune petit danger">🗓️ Lancer la nouvelle saison</button>
+      <button id="btn-reprendre" class="btn bleu petit" hidden>▶️ Reprendre la réinitialisation interrompue</button>
+      <button id="btn-stop" class="btn bleu petit" hidden>⏹️ Arrêter</button>
+      <div class="barre"><div id="barre-progres"></div></div>
+      <p id="progres" class="aide"></p>
+    </section>
+
+  </div>
+
+  <p class="aide" style="text-align: center; margin-top: 24px;">Les droits sont vérifiés par la base de données elle-même : cacher un bouton ne suffit pas, les écritures d’un joueur ordinaire sont refusées.</p>
+  <div style="height: 90px;"></div>
+
+</div>
+
+<p id="msg" class="toast" hidden></p>
+
+<script>
+  window.addEventListener("error", function (e) {
+    var a = document.getElementById("alerte");
+    if (a) a.textContent = "Erreur : " + (e.message || "chargement impossible");
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    var a = document.getElementById("alerte");
+    var r = e.reason;
+    if (a) a.textContent = "Erreur : " + (r && r.message ? r.message : r);
+  });
+</script>
+
+<script type="module">
+import { signInAnonymously } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
+import { ref, get, set, update } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
+import { auth, db } from "./firebase.js";
+import { roleAdmin } from "./admins.js";
+
+const $ = function (id) {
+  return document.getElementById(id);
+};
+
+const CLE_PROGRES = "ligue_saison_progres";
+const PIECES_DE_DEPART = 50;
+const PAR_LOT = 25;
+
+let uid = null;
+let role = "";
+let arret = false;
+let minuteurToast = null;
+
+function dire(texte) {
+  const m = $("msg");
+  m.textContent = texte;
+  m.hidden = !texte;
+  clearTimeout(minuteurToast);
+  if (texte) {
+    minuteurToast = setTimeout(function () {
+      m.hidden = true;
+    }, 7000);
+  }
+}
+
+async function nomDe(u) {
+  try {
+    const s = await get(ref(db, "profils/" + u + "/pseudo"));
+    return s.exists() ? s.val() : "(sans pseudo)";
+  } catch (e) {
+    return "(inconnu)";
+  }
+}
+
+// ===== Administrateurs =====
+async function afficherAdmins() {
+  const zone = $("liste-admins");
+  zone.innerHTML = "";
+
+  function ligne(titre, nom, uidCible, retirable) {
+    const l = document.createElement("div");
+    l.className = "ligne";
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = nom;
+    const p = document.createElement("small");
+    p.textContent = titre;
+    t.appendChild(p);
+    l.appendChild(t);
+    if (retirable) {
+      const b = document.createElement("button");
+      b.className = "mini";
+      b.textContent = "Retirer";
+      b.addEventListener("click", function () {
+        retirer(uidCible, nom);
+      });
+      l.appendChild(b);
+    }
+    zone.appendChild(l);
+  }
+
+  try {
+    const sp = await get(ref(db, "admin/uid"));
+    if (sp.exists()) {
+      const nom = await nomDe(sp.val());
+      ligne("👑 Administrateur principal", sp.val() === uid ? nom + " (toi)" : nom, sp.val(), false);
+    }
+  } catch (e) {
+    // sans importance
+  }
+
+  if (role === "proprietaire") {
+    try {
+      const s = await get(ref(db, "admins"));
+      const liste = s.exists() ? Object.keys(s.val()) : [];
+      for (const u of liste) {
+        ligne("Co-administrateur", await nomDe(u), u, true);
+      }
+      if (liste.length === 0) {
+        const v = document.createElement("p");
+        v.className = "aide";
+        v.textContent = "Aucun co-administrateur pour le moment.";
+        zone.appendChild(v);
+      }
+    } catch (e) {
+      dire("Liste impossible : " + (e.code || e.message));
+    }
+  } else {
+    ligne("Co-administrateur", "Toi", uid, false);
+  }
+}
+
+async function ajouter() {
+  const brut = $("cible").value.trim();
+  if (!brut) {
+    dire("Écris le pseudo ou l’identifiant du joueur.");
+    return;
+  }
+  let cible = "";
+  try {
+    if (/^[A-Za-z0-9]{20,40}$/.test(brut)) {
+      cible = brut;
+    } else {
+      const k = brut.toLowerCase().replace(/ /g, "_");
+      if (!/^[a-z0-9_-]{3,16}$/.test(k)) {
+        dire("Ce pseudo n’est pas valide.");
+        return;
+      }
+      const s = await get(ref(db, "pseudos/" + k));
+      if (!s.exists()) {
+        dire("Aucun joueur n’a ce pseudo.");
+        return;
+      }
+      cible = s.val();
+    }
+    const sp = await get(ref(db, "admin/uid"));
+    if (cible === uid || (sp.exists() && sp.val() === cible)) {
+      dire("Cette personne est déjà l’administrateur principal.");
+      return;
+    }
+    const nom = await nomDe(cible);
+    if (
+      !window.confirm(
+        "Nommer « " + nom + " » administrateur ? Il pourra gérer les questions, les candidats et les signalements."
+      )
+    ) {
+      return;
+    }
+    await set(ref(db, "admins/" + cible), true);
+    $("cible").value = "";
+    dire("✓ " + nom + " est maintenant administrateur.");
+    afficherAdmins();
+  } catch (e) {
+    dire(e.code === "PERMISSION_DENIED" ? "Refusé : seul l’administrateur principal peut nommer." : "Erreur : " + (e.code || e.message));
+  }
+}
+
+async function retirer(cible, nom) {
+  if (!window.confirm("Retirer les droits d’administrateur à « " + nom + " » ?")) return;
+  try {
+    await set(ref(db, "admins/" + cible), null);
+    dire("✓ Droits retirés à " + nom + ".");
+    afficherAdmins();
+  } catch (e) {
+    dire("Impossible : " + (e.code || e.message));
+  }
+}
+
+// ===== Nouvelle saison =====
+function lireProgres() {
+  try {
+    return JSON.parse(localStorage.getItem(CLE_PROGRES) || "null");
+  } catch (e) {
+    return null;
+  }
+}
+
+function ecrireProgres(p) {
+  try {
+    localStorage.setItem(CLE_PROGRES, JSON.stringify(p));
+  } catch (e) {
+    // sans importance
+  }
+}
+
+function effacerProgres() {
+  try {
+    localStorage.removeItem(CLE_PROGRES);
+  } catch (e) {
+    // sans importance
+  }
+}
+
+function options() {
+  return {
+    pieces: $("o-pieces").checked,
+    xp: $("o-xp").checked,
+    titres: $("o-titres").checked,
+    reussites: $("o-reussites").checked,
+    duels: $("o-duels").checked,
+    global: $("o-global").checked,
+    boutique: $("o-boutique").checked
+  };
+}
+
+// Ce qui est remis à zéro pour UN joueur (jamais deux chemins imbriqués dans la même écriture)
+function chemins(u, n, o, maintenant) {
+  const m = {};
+  const j = "joueurs/" + u + "/";
+  const p = "profils/" + u + "/";
+  if (o.pieces) m[j + "pieces"] = PIECES_DE_DEPART;
+  if (o.xp) {
+    m[j + "xp"] = 0;
+    m[j + "victoires"] = null;
+    m[j + "stats"] = null;
+    m[j + "jours"] = null;
+    m[j + "jeux"] = null;
+    m[j + "base"] = null;
+    m[j + "defi"] = null;
+    m[j + "roundsJoues"] = null;
+    m[p + "xp"] = 0;
+  }
+  if (o.titres || o.boutique) m[p + "titre"] = "titre_recrue";
+  if (o.titres) m[j + "titres"] = null;
+  if (o.boutique) {
+    m[j + "boutique"] = null;
+    m[j + "equipe"] = null;
+    m[p + "animal"] = "animal_etudiant";
+    m[p + "cadre"] = "cadre_aucun";
+  } else if (o.titres) {
+    m[j + "equipe/titre"] = null;
+  }
+  if (o.reussites) m["reussites/" + u] = null;
+  if (o.duels) {
+    m[j + "face"] = null;
+    m[j + "duelsVus"] = null;
+    m[p + "duels"] = null;
+  }
+  m[j + "saison"] = n;
+  m[p + "maj"] = maintenant;
+  return m;
+}
+
+async function afficherEtatSaison() {
+  try {
+    const s = await get(ref(db, "config"));
+    const c = s.exists() ? s.val() : {};
+    const n = c.saison || 1;
+    let t = "Saison en cours : n° " + n;
+    if (c.saisonDebut) t += " (commencée le " + new Date(c.saisonDebut).toLocaleDateString("fr-FR") + ")";
+    $("etat-saison").textContent = t;
+  } catch (e) {
+    $("etat-saison").textContent = "";
+  }
+  const prog = lireProgres();
+  $("btn-reprendre").hidden = !prog;
+  if (prog) $("progres").textContent = "Une réinitialisation a été interrompue à " + prog.faits + " comptes : tu peux la reprendre.";
+}
+
+async function executer(n, o, depart) {
+  arret = false;
+  $("btn-saison").disabled = true;
+  $("btn-reprendre").hidden = true;
+  $("btn-stop").hidden = false;
+
+  const snap = await get(ref(db, "profils"));
+  const uids = Object.keys(snap.exists() ? snap.val() : {}).sort();
+  const total = uids.length;
+  const maintenant = Date.now();
+
+  let fait = depart;
+  for (let i = depart; i < total && !arret; i += PAR_LOT) {
+    const lot = uids.slice(i, i + PAR_LOT);
+    const maj = {};
+    lot.forEach(function (u) {
+      Object.assign(maj, chemins(u, n, o, maintenant));
+    });
+    await update(ref(db), maj);
+    fait = i + lot.length;
+    ecrireProgres({ n: n, faits: fait, o: o });
+    $("barre-progres").style.width = Math.round((fait / Math.max(1, total)) * 100) + "%";
+    $("progres").textContent = fait + " / " + total + " comptes remis à zéro…";
+  }
+
+  $("btn-stop").hidden = true;
+  $("btn-saison").disabled = false;
+  if (arret) {
+    $("progres").textContent = "Arrêté à " + fait + " / " + total + " : tu peux reprendre plus tard.";
+    $("btn-reprendre").hidden = false;
+  } else {
+    effacerProgres();
+    $("barre-progres").style.width = "100%";
+    $("progres").textContent = "✓ Terminé : " + total + " comptes remis à zéro pour la saison " + n + ".";
+    dire("✓ Nouvelle saison lancée (n° " + n + ").");
+    afficherEtatSaison();
+  }
+}
+
+async function lancerSaison() {
+  if (role !== "proprietaire") {
+    dire("Réservé à l’administrateur principal.");
+    return;
+  }
+  if ($("confirmer").value.trim().toUpperCase() !== "REINITIALISER") {
+    dire("Écris REINITIALISER pour confirmer.");
+    return;
+  }
+  const o = options();
+  if (!o.pieces && !o.xp && !o.titres && !o.reussites && !o.duels && !o.global && !o.boutique) {
+    dire("Coche au moins une chose à remettre à zéro.");
+    return;
+  }
+  try {
+    const sp = await get(ref(db, "profils"));
+    const nb = sp.exists() ? Object.keys(sp.val()).length : 0;
+    if (
+      !window.confirm(
+        "Dernière vérification : cela va remettre à zéro " + nb + " comptes. Cette action est définitive. Continuer ?"
+      )
+    ) {
+      return;
+    }
+    const s = await get(ref(db, "config/saison"));
+    const n = (s.exists() ? s.val() : 1) + 1;
+    await update(ref(db), { "config/saison": n, "config/saisonDebut": Date.now() });
+    if (o.global) {
+      await update(ref(db), {
+        rencontres: null,
+        duels: null,
+        salons: null,
+        parties: null,
+        salles: null,
+        palmares: null
+      });
+    }
+    ecrireProgres({ n: n, faits: 0, o: o });
+    $("confirmer").value = "";
+    await executer(n, o, 0);
+  } catch (e) {
+    $("btn-saison").disabled = false;
+    dire("Impossible : " + (e.code || e.message));
+  }
+}
+
+async function reprendre() {
+  const prog = lireProgres();
+  if (!prog) return;
+  try {
+    await executer(prog.n, prog.o, prog.faits);
+  } catch (e) {
+    $("btn-saison").disabled = false;
+    dire("Impossible : " + (e.code || e.message));
+  }
+}
+
+async function demarrer() {
+  try {
+    const cred = await signInAnonymously(auth);
+    uid = cred.user.uid;
+    role = await roleAdmin(uid);
+    if (role === "") {
+      $("role").textContent = "🔒 Accès réservé aux administrateurs.";
+      return;
+    }
+    $("role").textContent = role === "proprietaire" ? "👑 Tu es l’administrateur principal." : "✓ Tu es co-administrateur.";
+    $("zone").hidden = false;
+    $("ajout-admin").hidden = role !== "proprietaire";
+    $("bloc-saison").hidden = role !== "proprietaire";
+    await afficherAdmins();
+    if (role === "proprietaire") await afficherEtatSaison();
+  } catch (e) {
+    $("alerte").textContent = "Connexion impossible : " + (e.code || e.message);
+  }
+}
+
+$("btn-ajouter").addEventListener("click", ajouter);
+$("btn-saison").addEventListener("click", lancerSaison);
+$("btn-reprendre").addEventListener("click", reprendre);
+$("btn-stop").addEventListener("click", function () {
+  arret = true;
+});
+
+demarrer();
+</script>
+</body>
+</html>
