@@ -9,11 +9,20 @@ function copie(o) {
   return JSON.parse(JSON.stringify(o || {}));
 }
 
+// Une réponse faite hors connexion ne compte que si sa date est plausible (aujourd'hui ou les jours précédents proches)
+function dateAcceptable(jour, maintenant) {
+  if (typeof jour !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(jour)) return false;
+  const t = Date.parse(jour + "T00:00:00Z");
+  if (isNaN(t)) return false;
+  return Math.abs(maintenant - t) <= 9 * 86400000;
+}
+
 // etat : { pieces, xp, jours, stats, boutique, equipe } tels qu'ils sont sur le serveur
 // reussites : Set des questions déjà réussies sur le serveur
 // file : les actions en attente, dans l'ordre
 // Renvoie des « lots » d'écriture (la base limite ce qu'on peut modifier en une fois) et l'état final.
-export function appliquerFile(uid, etatDepart, reussites, file) {
+export function appliquerFile(uid, etatDepart, reussites, file, maintenant) {
+  const horloge = typeof maintenant === "number" ? maintenant : Date.now();
   const base = "joueurs/" + uid + "/";
   const etat = {
     pieces: (etatDepart && etatDepart.pieces) || 0,
@@ -32,6 +41,10 @@ export function appliquerFile(uid, etatDepart, reussites, file) {
 
   file.forEach(function (e, i) {
     if (e.t === "rep") {
+      if (!dateAcceptable(e.jour, horloge)) {
+        nb++;
+        return;
+      }
       const st = etat.stats[e.jour] || {};
       const bonnes = (st.bonnes || 0) + (e.juste ? 1 : 0);
       const repondues = (st.repondues || 0) + 1;
