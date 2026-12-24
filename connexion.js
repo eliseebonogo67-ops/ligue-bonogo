@@ -1,7 +1,8 @@
 // Bandeau « hors connexion », écran « connexion requise » pour les parties en ligne,
 // et envoi automatique des progrès faits hors connexion dès que le réseau revient.
+import { ref, get } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js";
 import { enLigne, synchroniser, fileAttente } from "./horsligne.js";
-import { authReel } from "./firebase.js";
+import { authReel, db } from "./firebase.js";
 
 // Ces pages ne fonctionnent qu'avec internet
 const PAGES_EN_LIGNE = [
@@ -14,6 +15,38 @@ const PAGES_EN_LIGNE = [
   "admin.html",
   "abonnes.html"
 ];
+
+// Nouvelle saison décidée par l'administrateur : le téléphone oublie ce qu'il gardait de l'ancienne
+// (questions déjà vues, copie des pièces, actions en attente…) puis recharge la page une seule fois.
+async function verifierSaison() {
+  if (!enLigne()) return;
+  try {
+    const s = await Promise.race([
+      get(ref(db, "config/saison")),
+      new Promise(function (ok, ko) {
+        setTimeout(function () {
+          ko(new Error("hors ligne"));
+        }, 6000);
+      })
+    ]);
+    const n = s.exists() ? s.val() : 1;
+    const vue = localStorage.getItem("ligue_saison_vue");
+    if (vue === null) {
+      localStorage.setItem("ligue_saison_vue", String(n));
+      return;
+    }
+    if (Number(vue) === n) return;
+    Object.keys(localStorage).forEach(function (k) {
+      if (/^ligue_(historique|ratees|reuss_|file_|joueur_|duels_copie|rencontres_ok|pub)/.test(k)) {
+        localStorage.removeItem(k);
+      }
+    });
+    localStorage.setItem("ligue_saison_vue", String(n));
+    window.location.reload();
+  } catch (e) {
+    // sans réseau : on verra la prochaine fois
+  }
+}
 
 function nomPage() {
   return (window.location.pathname.split("/").pop() || "accueil.html").toLowerCase();
@@ -115,4 +148,5 @@ export function demarrerConnexion() {
   }, 4000);
   maj();
   setTimeout(envoyer, 2000);
+  setTimeout(verifierSaison, 1500);
 }
