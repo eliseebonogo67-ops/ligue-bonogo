@@ -90,6 +90,7 @@
     <a class="btn vert" href="entrainement.html"><span class="ic">📚</span>Entraînement</a>
     <a id="lien-admin" class="btn jaune" href="admin.html" style="font-size: 16px; padding: 12px;" hidden>🔧 Administration</a>
     <a id="lien-abonnes" class="btn jaune" href="abonnes.html" style="font-size: 16px; padding: 12px;" hidden>👥 Candidats</a>
+    <a id="lien-gestion" class="btn jaune" href="gestion.html" style="font-size: 16px; padding: 12px;" hidden>⚙️ Gestion</a>
   </nav>
   <a id="lien-abo" class="lien-abo" href="abonnement.html" hidden>⭐ Abonnement</a>
   <a class="lien-abo" href="compte.html" style="margin-top: 8px;">🔐 Mon compte</a>
@@ -126,6 +127,7 @@ import {
   ESSAI_JOURS
 } from "./abonnement.js";
 import { enLigne, chargerJoueur, ecrireCache } from "./horsligne.js";
+import { roleAdmin } from "./admins.js";
 
 const $ = function (id) {
   return document.getElementById(id);
@@ -137,14 +139,16 @@ let v = {};
 // Le lien « Abonnement » n'existe que lorsque l'abonnement est réellement activé
 if (ABONNEMENT_ACTIF) $("lien-abo").hidden = false;
 
-// Les boutons Administration et Candidats n'apparaissent que si CET appareil est vraiment l'administrateur
+// Les boutons d'administration n'apparaissent que si CET appareil est celui d'un administrateur
+// (principal ou co-administrateur). La base de données refuse de toute façon les autres.
 async function verifierAdmin() {
   if (!enLigne()) return;
   try {
-    const s = await get(ref(db, "admin/uid"));
-    const estAdmin = s.exists() && s.val() === uid;
-    $("lien-admin").hidden = !estAdmin;
-    $("lien-abonnes").hidden = !estAdmin;
+    const role = await roleAdmin(uid);
+    const admin = role !== "";
+    $("lien-admin").hidden = !admin;
+    $("lien-abonnes").hidden = !admin;
+    $("lien-gestion").hidden = !admin;
   } catch (e) {
     // sans importance : les boutons restent cachés
   }
